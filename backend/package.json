@@ -6,7 +6,7 @@
   "scripts": {
     "dev": "tsx watch src/server.ts",
     "build": "tsc -p tsconfig.json",
-    "vercel-build": "prisma generate && npm run build",
+    "vercel-build": "prisma generate && npm run build && node scripts/build-vercel.mjs",
     "postinstall": "prisma generate",
     "start": "node dist/src/server.js",
     "test": "vitest run",

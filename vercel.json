@@ -12,7 +12,8 @@
     },
     "backend": {
       "root": "backend",
-      "entrypoint": "api/index.ts"
+      "buildCommand": "npm run vercel-build",
+      "entrypoint": "api/index.mjs"
     }
   },
   "rewrites": [
