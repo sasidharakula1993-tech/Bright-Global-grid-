@@ -1,0 +1,73 @@
+/* Manager Dashboard theme extensions (Light + Dark mode support) */
+
+.bgg-mgr-date-panel {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+}
+
+.bgg-is-active-theme,
+.is-active-theme {
+  border-color: #1264D8 !important;
+  background: #EFF6FF !important;
+  color: #1264D8 !important;
+}
+
+/* Dark Mode for Manager Workspace */
+.bgg-mgr-dark.bgg-portal-shell {
+  background: #0B1422;
+  color: #E2E8F0;
+}
+
+.bgg-mgr-dark .bgg-topbar,
+.bgg-mgr-dark .bgg-card,
+.bgg-mgr-dark .bgg-kpi-card,
+.bgg-mgr-dark .bgg-dropdown-menu,
+.bgg-mgr-dark .bgg-search-popover {
+  background: #14243A;
+  border-color: #243B59;
+  color: #F1F5F9;
+}
+
+.bgg-mgr-dark .bgg-card h3,
+.bgg-mgr-dark .bgg-kpi-value,
+.bgg-mgr-dark .bgg-breadcrumbs strong,
+.bgg-mgr-dark .bgg-profile-pill-text strong,
+.bgg-mgr-dark .bgg-module-header h2,
+.bgg-mgr-dark .bgg-table th {
+  color: #FFFFFF;
+}
+
+.bgg-mgr-dark .bgg-muted-text,
+.bgg-mgr-dark .bgg-kpi-label,
+.bgg-mgr-dark .bgg-kpi-sub,
+.bgg-mgr-dark .bgg-table-sub {
+  color: #94A3B8;
+}
+
+.bgg-mgr-dark .bgg-table th,
+.bgg-mgr-dark .bgg-list-row,
+.bgg-mgr-dark .bgg-note-bubble,
+.bgg-mgr-dark .bgg-selectable-row,
+.bgg-mgr-dark .bgg-global-search,
+.bgg-mgr-dark .bgg-btn-outline,
+.bgg-mgr-dark .bgg-icon-btn,
+.bgg-mgr-dark .bgg-profile-pill {
+  background: #0F1D30;
+  border-color: #243B59;
+  color: #E2E8F0;
+}
+
+.bgg-mgr-dark .bgg-card input,
+.bgg-mgr-dark .bgg-card select,
+.bgg-mgr-dark .bgg-card textarea {
+  background: #0B1422;
+  border-color: #2A4365;
+  color: #FFFFFF;
+}
+
+@media (max-width: 900px) {
+  .bgg-mgr-date-panel {
+    align-items: flex-start;
+  }
+}

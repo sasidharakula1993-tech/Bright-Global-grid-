@@ -1,0 +1,186 @@
+import { ROLE_MAP, normalizeRoleId } from '../constants/roles';
+import type {
+  ForgotPasswordResult,
+  LoginApiResponse,
+  LoginCredentials,
+  LoginResult,
+} from '../types/auth';
+
+const API_BASE_URL = (import.meta.env.VITE_API_BASE_URL ?? '').replace(/\/$/, '');
+
+function buildEndpoint(path: string): string {
+  return API_BASE_URL ? `${API_BASE_URL}${path}` : path;
+}
+
+async function parseJsonSafely(response: Response): Promise<Record<string, unknown> | null> {
+  const contentType = response.headers.get('content-type') ?? '';
+  if (!contentType.toLowerCase().includes('application/json')) {
+    return null;
+  }
+  try {
+    return (await response.json()) as Record<string, unknown>;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Authenticates credentials against the backend API and verifies the assigned role.
+ * The client-selected `requestedRole` is strictly treated as a requested login role;
+ * authorization is determined exclusively by the backend-verified `assignedRole`.
+ */
+export async function authenticateUser(
+  credentials: LoginCredentials,
+): Promise<LoginResult> {
+  const endpoint = buildEndpoint('/api/auth/login');
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      credentials: 'include',
+      body: JSON.stringify({
+        email: credentials.email.trim(),
+        password: credentials.password,
+        rememberMe: credentials.rememberMe,
+        requestedRole: credentials.requestedRole,
+      }),
+    });
+  } catch {
+    return {
+      status: 'error',
+      code: 'NETWORK_ERROR',
+      message:
+        'Unable to reach the authentication server. Please verify your network connection or backend API service.',
+    };
+  }
+
+  const payload = await parseJsonSafely(response);
+  const serverMessage =
+    typeof payload?.message === 'string' && payload.message.trim()
+      ? payload.message
+      : undefined;
+
+  if (!response.ok) {
+    if (response.status === 401) {
+      return {
+        status: 'error',
+        code: 'INVALID_CREDENTIALS',
+        message: serverMessage ?? 'Invalid email address or password.',
+      };
+    }
+
+    if (response.status === 403) {
+      const assigned = normalizeRoleId(payload?.assignedRole);
+      return {
+        status: 'error',
+        code: 'ROLE_MISMATCH',
+        assignedRole: assigned ?? undefined,
+        message:
+          serverMessage ??
+          'Access denied for the requested role. Your account lacks permission for this portal.',
+      };
+    }
+
+    return {
+      status: 'error',
+      code: 'SERVER_ERROR',
+      message:
+        serverMessage ??
+        `Authentication service error (HTTP ${response.status}). Please contact your system administrator.`,
+    };
+  }
+
+  const data = payload as Partial<LoginApiResponse> | null;
+  const userRecord = data?.user;
+  const verifiedRole = normalizeRoleId(userRecord?.assignedRole);
+
+  if (!userRecord || !verifiedRole) {
+    return {
+      status: 'error',
+      code: 'SERVER_ERROR',
+      message:
+        'Authentication response did not include a valid backend-verified role. Sign-in aborted for security.',
+    };
+  }
+
+  // Never allow a user to gain another role's access by clicking a different role card.
+  if (verifiedRole !== credentials.requestedRole) {
+    const requestedMeta = ROLE_MAP[credentials.requestedRole];
+    const verifiedMeta = ROLE_MAP[verifiedRole];
+    return {
+      status: 'error',
+      code: 'ROLE_MISMATCH',
+      assignedRole: verifiedRole,
+      message: `Role verification failed: your account is assigned to ${verifiedMeta.label}, not ${requestedMeta.label}. Please select ${verifiedMeta.label} to continue.`,
+    };
+  }
+
+  const targetDashboard = ROLE_MAP[verifiedRole];
+
+  return {
+    status: 'authenticated',
+    user: {
+      id: String(userRecord.id ?? ''),
+      name: String(userRecord.name ?? userRecord.email ?? credentials.email),
+      email: String(userRecord.email ?? credentials.email.trim()),
+      assignedRole: verifiedRole,
+    },
+    requestedRole: credentials.requestedRole,
+    verifiedDashboardPath: targetDashboard.dashboardPath,
+    verifiedDashboardTitle: targetDashboard.dashboardTitle,
+    message:
+      data?.message ??
+      `Authenticated as ${targetDashboard.label}. Redirecting to ${targetDashboard.dashboardTitle}...`,
+  };
+}
+
+export async function requestPasswordReset(
+  email: string,
+): Promise<ForgotPasswordResult> {
+  const endpoint = buildEndpoint('/api/auth/forgot-password');
+
+  let response: Response;
+  try {
+    response = await fetch(endpoint, {
+      method: 'POST',
+      headers: {
+        'Content-Type': 'application/json',
+        Accept: 'application/json',
+      },
+      body: JSON.stringify({ email: email.trim() }),
+    });
+  } catch {
+    return {
+      status: 'error',
+      message:
+        'Unable to reach the password recovery service. Please verify the backend API is running.',
+    };
+  }
+
+  const payload = await parseJsonSafely(response);
+  const serverMessage =
+    typeof payload?.message === 'string' && payload.message.trim()
+      ? payload.message
+      : undefined;
+
+  if (!response.ok) {
+    return {
+      status: 'error',
+      message:
+        serverMessage ??
+        `Could not submit password recovery request (HTTP ${response.status}).`,
+    };
+  }
+
+  return {
+    status: 'sent',
+    message:
+      serverMessage ??
+      'If an account matches that email, password reset instructions have been sent.',
+  };
+}
