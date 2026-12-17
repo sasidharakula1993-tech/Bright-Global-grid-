@@ -1,6 +1,6 @@
 // Bundled ESM Serverless Entrypoint for Vercel Functions
 
-// src/config/env.ts
+// backend/src/config/env.ts
 import { z } from "zod";
 var postgresUriSchema = z.string().min(1, "PostgreSQL connection string is required").refine((val) => val.startsWith("postgres://") || val.startsWith("postgresql://"), {
   message: "Must be a valid PostgreSQL URI (postgresql:// or postgres://)"
@@ -30,7 +30,7 @@ function loadEnv(source = process.env) {
   return parsed.data;
 }
 
-// src/config/prisma.ts
+// backend/src/config/prisma.ts
 import { PrismaClient } from "@prisma/client";
 var singletonClient = null;
 function getPrismaClient() {
@@ -58,14 +58,14 @@ async function checkDatabaseConnectivity(client) {
   }
 }
 
-// src/app.ts
+// backend/src/app.ts
 import express from "express";
 import cookieParser from "cookie-parser";
 import cors from "cors";
 import helmet from "helmet";
 import rateLimit2 from "express-rate-limit";
 
-// src/routes/healthRoutes.ts
+// backend/src/routes/healthRoutes.ts
 import { Router } from "express";
 function createHealthRouter(prisma) {
   const router = Router();
@@ -103,14 +103,14 @@ function createHealthRouter(prisma) {
   return router;
 }
 
-// src/routes/v1/index.ts
+// backend/src/routes/v1/index.ts
 import { Router as Router15 } from "express";
 
-// src/middleware/auth.ts
+// backend/src/middleware/auth.ts
 import crypto from "node:crypto";
 import jwt from "jsonwebtoken";
 
-// src/utils/dto.ts
+// backend/src/utils/dto.ts
 import { z as z2 } from "zod";
 var uuidSchema = z2.string().uuid("Invalid UUID identifier format");
 var UuidParamSchema = z2.object({
@@ -303,7 +303,7 @@ function serializeEmployeeSelfProfile(e) {
   };
 }
 
-// src/utils/errors.ts
+// backend/src/utils/errors.ts
 var AppError = class extends Error {
   statusCode;
   code;
@@ -342,7 +342,7 @@ var ConflictError = class extends AppError {
   }
 };
 
-// src/middleware/auth.ts
+// backend/src/middleware/auth.ts
 function hashJwtToken(token) {
   return crypto.createHash("sha256").update(token).digest("hex");
 }
@@ -598,7 +598,7 @@ function assertCanAssignRole(actorRoles, targetRole) {
   }
 }
 
-// src/services/supabaseAuthClient.ts
+// backend/src/services/supabaseAuthClient.ts
 import { createClient } from "@supabase/supabase-js";
 function mapSupabaseUser(user) {
   const appMeta = user.app_metadata ?? {};
@@ -727,11 +727,11 @@ function createSupabaseAuthGateway(env) {
   };
 }
 
-// src/routes/v1/adminRoutes.ts
+// backend/src/routes/v1/adminRoutes.ts
 import { Router as Router2 } from "express";
 import { z as z4 } from "zod";
 
-// src/middleware/validate.ts
+// backend/src/middleware/validate.ts
 function validateBody(schema) {
   return (req, _res, next) => {
     const parsed = schema.safeParse(req.body);
@@ -781,7 +781,7 @@ function validateParams(schema) {
   };
 }
 
-// src/services/auditService.ts
+// backend/src/services/auditService.ts
 async function writeAuditLog(prisma, params) {
   const detailsJson = params.details ?? {};
   await prisma.auditLog.create({
@@ -799,10 +799,10 @@ async function writeAuditLog(prisma, params) {
   });
 }
 
-// src/services/employeeProvisioningService.ts
+// backend/src/services/employeeProvisioningService.ts
 import { z as z3 } from "zod";
 
-// src/utils/password.ts
+// backend/src/utils/password.ts
 import crypto2 from "node:crypto";
 import { hash as argon2Hash, verify as argon2Verify, Algorithm } from "@node-rs/argon2";
 var LEGACY_SCRYPT_PREFIX = "$legacy-scrypt$";
@@ -845,7 +845,7 @@ async function verifyAndUpgradePassword(plainPassword, storedHash) {
   }
 }
 
-// src/services/employeeProvisioningService.ts
+// backend/src/services/employeeProvisioningService.ts
 var ProvisionEmployeeSchema = z3.object({
   email: z3.string().trim().email("Valid corporate email is required."),
   password: z3.string().min(8, "Initial password must be at least 8 characters.").optional(),
@@ -1039,7 +1039,7 @@ function parseEmploymentStatus(raw) {
   return mapped;
 }
 
-// src/routes/v1/adminRoutes.ts
+// backend/src/routes/v1/adminRoutes.ts
 var AssignRoleBodySchema = z4.object({
   roleId: uuidSchema
 });
@@ -1346,11 +1346,11 @@ function createAdminRouter(prisma, authMiddleware, supabaseGateway) {
   return router;
 }
 
-// src/routes/v1/authRoutes.ts
+// backend/src/routes/v1/authRoutes.ts
 import { Router as Router3 } from "express";
 import { z as z5 } from "zod";
 
-// src/middleware/rateLimiters.ts
+// backend/src/middleware/rateLimiters.ts
 import rateLimit from "express-rate-limit";
 function createAuthRateLimiter(options = {}) {
   return rateLimit({
@@ -1366,7 +1366,7 @@ function createAuthRateLimiter(options = {}) {
   });
 }
 
-// src/services/authService.ts
+// backend/src/services/authService.ts
 import crypto3 from "node:crypto";
 import jwt2 from "jsonwebtoken";
 function createAuthService(prismaClient, config) {
@@ -1755,7 +1755,7 @@ function createAuthService(prismaClient, config) {
   };
 }
 
-// src/routes/v1/authRoutes.ts
+// backend/src/routes/v1/authRoutes.ts
 var VALID_REQUESTED_ROLES = /* @__PURE__ */ new Set([
   "employee",
   "team_leader",
@@ -1907,12 +1907,12 @@ function createAuthRouter({
   return router;
 }
 
-// src/routes/v1/ceoRoutes.ts
+// backend/src/routes/v1/ceoRoutes.ts
 import crypto4 from "node:crypto";
 import { Router as Router4 } from "express";
 import { z as z6 } from "zod";
 
-// src/services/scopeService.ts
+// backend/src/services/scopeService.ts
 function requireEmployeeId(req) {
   const empId = req.userAuth?.employeeId;
   if (!empId) {
@@ -2027,7 +2027,7 @@ async function isPdoAssignedToProject(prisma, pdoEmployeeId, projectId) {
   return Boolean(found);
 }
 
-// src/utils/exportSecurity.ts
+// backend/src/utils/exportSecurity.ts
 var HTML_ESCAPE_MAP = {
   "&": "&amp;",
   "<": "&lt;",
@@ -2096,7 +2096,7 @@ function sendSafeExport(res, options) {
   res.status(200).send(options.content);
 }
 
-// src/routes/v1/ceoRoutes.ts
+// backend/src/routes/v1/ceoRoutes.ts
 var CreateDepartmentSchema = z6.object({
   code: z6.string().trim().min(2).max(24),
   name: z6.string().trim().min(2).max(120),
@@ -3172,11 +3172,11 @@ function createCeoRouter(prisma, authMiddleware) {
   return router;
 }
 
-// src/routes/v1/employeeRoutes.ts
+// backend/src/routes/v1/employeeRoutes.ts
 import { Router as Router7 } from "express";
 import { z as z9 } from "zod";
 
-// src/routes/v1/employeeAttendanceRoutes.ts
+// backend/src/routes/v1/employeeAttendanceRoutes.ts
 import { Router as Router5 } from "express";
 import { z as z7 } from "zod";
 function parseTimeToMinutes(hhmm) {
@@ -3600,7 +3600,7 @@ function createEmployeeAttendanceRouter(prisma, authMiddleware) {
   return router;
 }
 
-// src/routes/v1/employeeWorkflowRoutes.ts
+// backend/src/routes/v1/employeeWorkflowRoutes.ts
 import crypto5 from "node:crypto";
 import { Router as Router6 } from "express";
 import { z as z8 } from "zod";
@@ -4435,7 +4435,7 @@ function createEmployeeWorkflowRouter(prisma, authMiddleware) {
   return router;
 }
 
-// src/routes/v1/employeeRoutes.ts
+// backend/src/routes/v1/employeeRoutes.ts
 var RESTRICTED_HR_FIELDS = /* @__PURE__ */ new Set([
   "designation",
   "department_id",
@@ -5215,7 +5215,7 @@ Version: ${doc.version}`
   return router;
 }
 
-// src/routes/v1/financeRoutes.ts
+// backend/src/routes/v1/financeRoutes.ts
 import crypto6 from "node:crypto";
 import { Router as Router8 } from "express";
 import { z as z10 } from "zod";
@@ -5936,7 +5936,7 @@ function createFinanceRouter(prisma, authMiddleware) {
   return router;
 }
 
-// src/routes/v1/hrRoutes.ts
+// backend/src/routes/v1/hrRoutes.ts
 import crypto7 from "node:crypto";
 import { Router as Router9 } from "express";
 import { z as z11 } from "zod";
@@ -6916,11 +6916,11 @@ function createHrRouter(prisma, authMiddleware, supabaseGateway) {
   return router;
 }
 
-// src/routes/v1/managerRoutes.ts
+// backend/src/routes/v1/managerRoutes.ts
 import { Router as Router11 } from "express";
 import { z as z13 } from "zod";
 
-// src/routes/v1/managerWorkflowRoutes.ts
+// backend/src/routes/v1/managerWorkflowRoutes.ts
 import crypto8 from "node:crypto";
 import { Router as Router10 } from "express";
 import { z as z12 } from "zod";
@@ -7496,7 +7496,7 @@ function createManagerWorkflowRouter(prisma, authMiddleware) {
   return router;
 }
 
-// src/routes/v1/managerRoutes.ts
+// backend/src/routes/v1/managerRoutes.ts
 var RESTRICTED_PROFILE_FIELDS = /* @__PURE__ */ new Set([
   "role",
   "designation",
@@ -8058,7 +8058,7 @@ function createManagerRouter(prisma, authMiddleware) {
   return router;
 }
 
-// src/routes/v1/pdoRoutes.ts
+// backend/src/routes/v1/pdoRoutes.ts
 import crypto9 from "node:crypto";
 import { Router as Router12 } from "express";
 import { z as z14 } from "zod";
@@ -8665,11 +8665,11 @@ function createPdoRouter(prisma, authMiddleware) {
   return router;
 }
 
-// src/routes/v1/teamLeaderRoutes.ts
+// backend/src/routes/v1/teamLeaderRoutes.ts
 import { Router as Router14 } from "express";
 import { z as z16 } from "zod";
 
-// src/routes/v1/teamLeaderWorkflowRoutes.ts
+// backend/src/routes/v1/teamLeaderWorkflowRoutes.ts
 import crypto10 from "node:crypto";
 import { Router as Router13 } from "express";
 import { z as z15 } from "zod";
@@ -9114,7 +9114,7 @@ function createTeamLeaderWorkflowRouter(prisma, authMiddleware) {
   return router;
 }
 
-// src/routes/v1/teamLeaderRoutes.ts
+// backend/src/routes/v1/teamLeaderRoutes.ts
 var RESTRICTED_HR_FIELDS2 = /* @__PURE__ */ new Set([
   "designation",
   "department_id",
@@ -9715,7 +9715,7 @@ Uploaded By: ${doc.uploadedByName}`
   return router;
 }
 
-// src/routes/v1/index.ts
+// backend/src/routes/v1/index.ts
 function hasAuthDelegates(prisma) {
   return Boolean(prisma.session && prisma.user && prisma.loginHistory && prisma.auditLog && prisma.$transaction);
 }
@@ -9761,7 +9761,7 @@ function createV1Router(depsOrPrisma) {
   return router;
 }
 
-// src/middleware/errorHandler.ts
+// backend/src/middleware/errorHandler.ts
 import { ZodError } from "zod";
 function errorHandler(err, _req, res, _next) {
   if (err instanceof AppError) {
@@ -9821,7 +9821,7 @@ function errorHandler(err, _req, res, _next) {
   });
 }
 
-// src/app.ts
+// backend/src/app.ts
 function createApp({ env, prisma, authRateLimiter, supabaseGateway }) {
   const app = express();
   const allowedOrigins = env.CORS_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean);
@@ -9866,7 +9866,7 @@ function createApp({ env, prisma, authRateLimiter, supabaseGateway }) {
   return app;
 }
 
-// api/index.ts
+// backend/api/index.ts
 var cachedHandler = null;
 function getServerlessApp() {
   if (!cachedHandler) {

@@ -8,15 +8,26 @@
     "dev:client": "vite",
     "dev:server": "tsx watch server/index.ts",
     "build": "tsc -b && vite build",
+    "vercel-build": "npx prisma generate --schema=backend/prisma/schema.prisma && node backend/scripts/build-vercel.mjs && npm run build",
     "preview": "vite preview",
     "test": "vitest run"
   },
   "dependencies": {
+    "@node-rs/argon2": "^2.0.2",
+    "@prisma/client": "^6.5.0",
+    "@supabase/supabase-js": "^2.109.0",
+    "cookie-parser": "^1.4.7",
+    "cors": "^2.8.5",
+    "dotenv": "^16.4.7",
     "express": "^4.21.2",
+    "express-rate-limit": "^7.5.0",
+    "helmet": "^8.0.0",
+    "jsonwebtoken": "^9.0.2",
     "lucide-react": "^0.475.0",
     "react": "^19.0.0",
     "react-dom": "^19.0.0",
-    "sql.js": "^1.13.0"
+    "sql.js": "^1.13.0",
+    "zod": "^3.24.2"
   },
   "devDependencies": {
     "@testing-library/jest-dom": "^6.6.3",
@@ -28,7 +39,9 @@
     "@types/supertest": "^6.0.2",
     "@vitejs/plugin-react": "^4.3.4",
     "concurrently": "^9.1.2",
+    "esbuild": "^0.25.0",
     "jsdom": "^26.0.0",
+    "prisma": "^6.5.0",
     "supertest": "^7.0.0",
     "tsx": "^4.19.3",
     "typescript": "~5.7.2",
