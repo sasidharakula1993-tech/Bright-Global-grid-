@@ -1,24 +1,13 @@
-# Dependencies & build artifacts
 node_modules/
 dist/
 build/
-coverage/
-*.log
-*.tsbuildinfo
-.DS_Store
-
-# Environment & Secret Files (never commit credentials)
 .env
 .env.*
 !.env.example
-backend/.env
-backend/.env.*
-!backend/.env.example
-**/.env
-**/.env.*
-!**/backend/.env.example
-
-# Local SQLite database & backups
-server/data/*.sqlite
-server/data/*.sqlite.tmp
+coverage/
+*.log
+*.sqlite
+*.sqlite3
+*.db
+*.tsbuildinfo
 server/data/backups/
