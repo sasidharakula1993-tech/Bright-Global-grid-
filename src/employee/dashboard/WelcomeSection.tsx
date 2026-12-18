@@ -1,5 +1,5 @@
 import React from 'react';
-import { SlidersHorizontal, Sparkles } from 'lucide-react';
+import { Calendar, SlidersHorizontal } from 'lucide-react';
 import type { EmployeeModuleId, EmployeeProfile } from '../types/employee';
 
 interface WelcomeSectionProps {
@@ -9,8 +9,32 @@ interface WelcomeSectionProps {
   onNavigate: (moduleId: EmployeeModuleId) => void;
 }
 
+function getGreetingLabel(): string {
+  const hr = new Date().getHours();
+  if (hr < 12) return 'Good morning';
+  if (hr < 17) return 'Good afternoon';
+  return 'Good evening';
+}
+
+function formatDisplayDate(dateStr?: string): string {
+  if (!dateStr) return new Date().toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+  const parsed = new Date(`${dateStr}T00:00:00`);
+  if (Number.isNaN(parsed.getTime())) return dateStr;
+  return parsed.toLocaleDateString('en-US', {
+    weekday: 'short',
+    month: 'short',
+    day: 'numeric',
+    year: 'numeric',
+  });
+}
+
 /**
- * Clean White/Charcoal/Neon-Blue hero header with employee context and profile completion.
+ * Hero welcome header inside the light architectural sky backdrop.
  */
 export const WelcomeSection: React.FC<WelcomeSectionProps> = ({
   employee,
@@ -18,19 +42,21 @@ export const WelcomeSection: React.FC<WelcomeSectionProps> = ({
   onToggleCustomize,
   onNavigate,
 }) => {
-  const completionPct = employee.profileCompletion ?? 0;
+  const firstName = employee.full_name.trim().split(/\s+/)[0] || employee.full_name;
+  const formattedDate = formatDisplayDate(employee.currentDate);
 
   return (
-    <section className="bgg-emp-welcome" aria-label="Employee Overview Banner">
+    <div className="bgg-emp-hero-top">
       <div>
         <div className="bgg-emp-eyebrow">
-          <Sparkles size={13} aria-hidden="true" />
-          <span>BRIGHT GRID &middot; EMPLOYEE WORKSPACE / OVERVIEW</span>
+          EMPLOYEE WORKSPACE <span>/ OVERVIEW</span>
         </div>
 
-        <h2 className="bgg-emp-welcome-title">Welcome back, {employee.full_name}</h2>
+        <h2 className="bgg-emp-welcome-title">
+          {getGreetingLabel()}, {firstName} <span aria-hidden="true">&#x1F44B;</span>
+        </h2>
         <p className="bgg-emp-welcome-subtitle">
-          Here&apos;s what&apos;s happening with your work today.
+          Welcome back, {employee.full_name} &mdash; here&apos;s what&apos;s happening with your work today.
         </p>
 
         <div className="bgg-emp-meta-pills">
@@ -41,38 +67,23 @@ export const WelcomeSection: React.FC<WelcomeSectionProps> = ({
             <strong>Department:</strong> {employee.department_name}
           </span>
           <span className="bgg-emp-meta-pill">
-            <strong>Designation:</strong> {employee.designation}
+            <strong>Role:</strong> {employee.designation}
           </span>
-          <span className="bgg-emp-meta-pill">
-            <strong>Manager:</strong> {employee.reporting_manager_name}
-          </span>
-          <span className="bgg-emp-meta-pill">
-            <strong>Date:</strong> {employee.currentDate}
-          </span>
-          <span className="bgg-emp-meta-pill">
-            <strong>Location:</strong> {employee.work_location}
-          </span>
+          <button
+            type="button"
+            className="bgg-emp-meta-pill"
+            onClick={() => onNavigate('profile')}
+          >
+            <strong>Profile:</strong> {employee.profileCompletion ?? 0}% complete
+          </button>
         </div>
       </div>
 
-      <div className="bgg-emp-welcome-side">
-        <div className="bgg-emp-completion-card">
-          <div className="bgg-emp-completion-top">
-            <span>Profile Completion</span>
-            <strong>{completionPct}%</strong>
-          </div>
-          <div className="bgg-progress-track">
-            <div className="bgg-progress-fill" style={{ width: `${completionPct}%` }} />
-          </div>
-          <button
-            type="button"
-            className="bgg-link-btn"
-            onClick={() => onNavigate('profile')}
-          >
-            Review Self-Service Profile
-          </button>
+      <div className="bgg-emp-hero-controls">
+        <div className="bgg-emp-date-pill" title={`Current date: ${employee.currentDate}`}>
+          <Calendar size={15} aria-hidden="true" />
+          <span>{formattedDate}</span>
         </div>
-
         <button
           type="button"
           className="bgg-btn-outline"
@@ -80,9 +91,9 @@ export const WelcomeSection: React.FC<WelcomeSectionProps> = ({
           onClick={onToggleCustomize}
         >
           <SlidersHorizontal size={15} />
-          <span>Customize Widgets</span>
+          <span>Customize</span>
         </button>
       </div>
-    </section>
+    </div>
   );
 };

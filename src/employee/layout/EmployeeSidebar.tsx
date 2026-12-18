@@ -13,8 +13,18 @@ interface EmployeeSidebarProps {
   onLogout: () => void;
 }
 
+const GROUP_DISPLAY_TITLES: Record<string, string> = {
+  workspace: '',
+  'time-attendance': 'Time & Attendance',
+  'leave-benefits': 'Leave & Benefits',
+  'employee-services': 'Employee Services',
+  communication: 'Communication',
+  growth: 'Growth & Development',
+  support: 'Support',
+};
+
 /**
- * Collapsible categorized Employee Portal navigation sidebar with mobile drawer support.
+ * Clean White/Neon-Blue collapsible Employee Portal navigation sidebar.
  */
 export const EmployeeSidebar: React.FC<EmployeeSidebarProps> = ({
   activeModule,
@@ -46,7 +56,7 @@ export const EmployeeSidebar: React.FC<EmployeeSidebarProps> = ({
           {!collapsed && (
             <div>
               <div className="bgg-sidebar-title">BRIGHT GRID GLOBAL</div>
-              <div className="bgg-sidebar-sub">Employee Workspace</div>
+              <div className="bgg-sidebar-sub">People &bull; Progress &bull; Performance</div>
             </div>
           )}
         </div>
@@ -81,19 +91,21 @@ export const EmployeeSidebar: React.FC<EmployeeSidebarProps> = ({
           );
           if (visibleItems.length === 0) return null;
           const isExpanded = Boolean(query) || (expandedGroups[group.id] ?? true);
+          const groupTitle = GROUP_DISPLAY_TITLES[group.id] ?? group.title;
 
           return (
             <div key={group.id} className="bgg-nav-group">
-              {!collapsed && (
+              {!collapsed && groupTitle && (
                 <button
                   type="button"
                   className="bgg-nav-group-btn"
+                  aria-label={group.title}
                   aria-expanded={isExpanded}
                   onClick={() =>
                     setExpandedGroups((prev) => ({ ...prev, [group.id]: !isExpanded }))
                   }
                 >
-                  <span>{group.title}</span>
+                  <span>{groupTitle}</span>
                   {isExpanded ? <ChevronDown size={13} /> : <ChevronRight size={13} />}
                 </button>
               )}

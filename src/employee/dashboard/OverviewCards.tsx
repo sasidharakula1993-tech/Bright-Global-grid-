@@ -1,19 +1,18 @@
 import React from 'react';
 import {
-  Briefcase,
-  Calendar,
+  Check,
   CheckCircle2,
   Clock,
   FileCheck,
-  FolderKanban,
+  Folder,
   Megaphone,
+  Palmtree,
   Target,
   Timer,
   TrendingUp,
-  UserCheck,
   Video,
 } from 'lucide-react';
-import { StatCard } from '../components/StatCard';
+import { StatCard, type StatWatermarkKind } from '../components/StatCard';
 import type { DashboardOverviewData, EmployeeModuleId } from '../types/employee';
 
 interface OverviewCardsProps {
@@ -27,49 +26,93 @@ function formatMinutes(minutes: number): string {
   return `${hrs}h ${String(mins).padStart(2, '0')}m`;
 }
 
+function padTwo(val: number): string {
+  return String(val).padStart(2, '0');
+}
+
 /**
- * Primary 4 daily focus cards followed by the 8 enterprise operational metrics.
+ * Top 4 Hero KPI cards matching the clean White/Neon-Blue reference design.
  */
 export const OverviewCards: React.FC<OverviewCardsProps> = ({ summaryCards, onNavigate }) => {
+  const isCheckedIn =
+    summaryCards.todaysAttendance.toLowerCase().includes('checked in') &&
+    !summaryCards.todaysAttendance.toLowerCase().includes('not');
+
   const heroCards: Array<{
     label: string;
     value: string | number;
     sub: string;
     icon: React.ComponentType<{ size?: number }>;
     target: EmployeeModuleId;
-    primary?: boolean;
+    softIcon?: boolean;
+    pillTone: 'blue' | 'green' | 'neutral';
+    watermark: StatWatermarkKind;
   }> = [
     {
       label: "Today's Attendance",
       value: summaryCards.todaysAttendance,
-      sub: 'Daily check-in status',
-      icon: UserCheck,
+      sub: isCheckedIn ? 'Checked In' : 'Daily check-in log',
+      icon: Clock,
       target: 'attendance',
-      primary: true,
+      pillTone: isCheckedIn ? 'green' : 'blue',
+      watermark: 'calendar',
     },
     {
-      label: 'Pending Tasks',
-      value: summaryCards.pendingTasks,
-      sub: 'Active & queued items',
-      icon: Briefcase,
+      label: 'My Tasks',
+      value: padTwo(summaryCards.pendingTasks),
+      sub: 'Pending tasks',
+      icon: Check,
       target: 'tasks',
+      pillTone: 'blue',
+      watermark: 'checklist',
     },
     {
       label: 'Active Projects',
-      value: summaryCards.activeProjects,
-      sub: 'Assigned workspaces',
-      icon: FolderKanban,
+      value: padTwo(summaryCards.activeProjects),
+      sub: 'In progress',
+      icon: Folder,
       target: 'projects',
+      pillTone: 'blue',
+      watermark: 'laptop',
     },
     {
       label: 'Leave Balance',
-      value: `${summaryCards.leaveBalanceDays} Days`,
-      sub: 'Available across policies',
-      icon: Calendar,
+      value: summaryCards.leaveBalanceDays > 0 ? `${summaryCards.leaveBalanceDays} Days` : '—',
+      sub: 'Available balance',
+      icon: Palmtree,
       target: 'leaves',
+      softIcon: true,
+      pillTone: 'neutral',
+      watermark: 'palm',
     },
   ];
 
+  return (
+    <section className="bgg-emp-hero-grid" aria-label="Employee Summary Metrics">
+      {heroCards.map((card) => (
+        <StatCard
+          key={card.label}
+          label={card.label}
+          value={card.value}
+          sub={card.sub}
+          icon={card.icon}
+          softIcon={card.softIcon}
+          pillTone={card.pillTone}
+          watermark={card.watermark}
+          onClick={() => onNavigate(card.target)}
+        />
+      ))}
+    </section>
+  );
+};
+
+/**
+ * Compact 8-metric operational row preserving all 12 real-data KPIs.
+ */
+export const OperationalMetricsRow: React.FC<OverviewCardsProps> = ({
+  summaryCards,
+  onNavigate,
+}) => {
   const secondaryMetrics: Array<{
     label: string;
     value: string | number;
@@ -136,34 +179,18 @@ export const OverviewCards: React.FC<OverviewCardsProps> = ({ summaryCards, onNa
   ];
 
   return (
-    <>
-      <section className="bgg-emp-hero-grid" aria-label="Primary Daily Overview">
-        {heroCards.map((card) => (
-          <StatCard
-            key={card.label}
-            label={card.label}
-            value={card.value}
-            sub={card.sub}
-            icon={card.icon}
-            primary={card.primary}
-            onClick={() => onNavigate(card.target)}
-          />
-        ))}
-      </section>
-
-      <section className="bgg-emp-mini-grid" aria-label="Operational Metrics Summary">
-        {secondaryMetrics.map((metric) => (
-          <StatCard
-            key={metric.label}
-            label={metric.label}
-            value={metric.value}
-            sub={metric.sub}
-            icon={metric.icon}
-            compact
-            onClick={() => onNavigate(metric.target)}
-          />
-        ))}
-      </section>
-    </>
+    <section className="bgg-emp-mini-grid" aria-label="Operational Metrics Summary">
+      {secondaryMetrics.map((metric) => (
+        <StatCard
+          key={metric.label}
+          label={metric.label}
+          value={metric.value}
+          sub={metric.sub}
+          icon={metric.icon}
+          compact
+          onClick={() => onNavigate(metric.target)}
+        />
+      ))}
+    </section>
   );
 };

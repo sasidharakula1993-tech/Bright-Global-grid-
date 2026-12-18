@@ -192,10 +192,12 @@ describe('EmployeeDashboard Enterprise UI & Navigation', () => {
 
     expect(screen.getByRole('button', { name: /LEAVE & BENEFITS/i })).toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /Today's Work/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Attendance Check-In \/ Out/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /Apply Leave/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Quick Action: Attendance/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Quick Action: Apply Leave/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /My Projects/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Announcements/i })).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: /View all/i }));
+    await user.click(screen.getByRole('button', { name: /View all tasks/i }));
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Back to Overview/i })).toBeInTheDocument();
     });

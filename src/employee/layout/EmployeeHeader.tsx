@@ -3,14 +3,9 @@ import {
   Bell,
   ChevronDown,
   ChevronRight,
-  Clock,
   LogOut,
   Menu,
-  PanelLeftClose,
-  PanelLeftOpen,
-  Plus,
   Search,
-  User,
 } from 'lucide-react';
 import { employeeApi } from '../services/employeeApi';
 import type { DashboardOverviewData, EmployeeModuleId, GlobalSearchResult } from '../types/employee';
@@ -26,9 +21,16 @@ interface EmployeeHeaderProps {
   onLogout: () => void;
 }
 
+function getInitials(fullName?: string): string {
+  if (!fullName) return 'EM';
+  const parts = fullName.trim().split(/\s+/);
+  if (parts.length === 1) return parts[0].slice(0, 2).toUpperCase();
+  return `${parts[0][0] ?? ''}${parts[parts.length - 1][0] ?? ''}`.toUpperCase();
+}
+
 /**
- * Top bar for the Employee Portal featuring breadcrumbs, global search,
- * Quick Actions, Notifications drawer, and Profile dropdown.
+ * Clean minimal Pure White top bar matching the reference layout:
+ * Left menu toggle & breadcrumbs, compact global search, right notifications & profile menu.
  */
 export const EmployeeHeader: React.FC<EmployeeHeaderProps> = ({
   activeGroup,
@@ -46,7 +48,6 @@ export const EmployeeHeader: React.FC<EmployeeHeaderProps> = ({
   const [searching, setSearching] = useState(false);
   const [searchOpen, setSearchOpen] = useState(false);
 
-  const [quickActionsOpen, setQuickActionsOpen] = useState(false);
   const [notifDrawerOpen, setNotifDrawerOpen] = useState(false);
   const [profileMenuOpen, setProfileMenuOpen] = useState(false);
 
@@ -72,7 +73,6 @@ export const EmployeeHeader: React.FC<EmployeeHeaderProps> = ({
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === 'Escape') {
         setSearchOpen(false);
-        setQuickActionsOpen(false);
         setNotifDrawerOpen(false);
         setProfileMenuOpen(false);
       }
@@ -83,7 +83,6 @@ export const EmployeeHeader: React.FC<EmployeeHeaderProps> = ({
 
   const closeAllMenus = () => {
     setSearchOpen(false);
-    setQuickActionsOpen(false);
     setNotifDrawerOpen(false);
     setProfileMenuOpen(false);
   };
@@ -112,12 +111,10 @@ export const EmployeeHeader: React.FC<EmployeeHeaderProps> = ({
           onClick={onToggleCollapse}
           aria-label={sidebarCollapsed ? 'Expand sidebar' : 'Collapse sidebar'}
         >
-          {sidebarCollapsed ? <PanelLeftOpen size={19} /> : <PanelLeftClose size={19} />}
+          <Menu size={19} />
         </button>
 
         <nav className="bgg-breadcrumbs" aria-label="Breadcrumb">
-          <span>Bright Grid Global</span>
-          <ChevronRight size={14} aria-hidden="true" />
           <span>{activeGroup}</span>
           <ChevronRight size={14} aria-hidden="true" />
           <strong>{activeLabel}</strong>
@@ -126,14 +123,13 @@ export const EmployeeHeader: React.FC<EmployeeHeaderProps> = ({
 
       <div className="bgg-topbar-search-wrap">
         <div className="bgg-global-search">
-          <Search size={16} aria-hidden="true" />
+          <Search size={15} aria-hidden="true" />
           <input
             type="search"
-            placeholder="Search tasks, projects, docs, policies, meetings..."
+            placeholder="Search tasks, projects, docs, meetings..."
             aria-label="Global enterprise search"
             value={searchQuery}
             onFocus={() => {
-              setQuickActionsOpen(false);
               setNotifDrawerOpen(false);
               setProfileMenuOpen(false);
               setSearchOpen(true);
@@ -151,11 +147,11 @@ export const EmployeeHeader: React.FC<EmployeeHeaderProps> = ({
             <option value="all">All</option>
             <option value="tasks">Tasks</option>
             <option value="projects">Projects</option>
-            <option value="documents">Docs & Policies</option>
+            <option value="documents">Docs</option>
             <option value="meetings">Meetings</option>
-            <option value="announcements">Announcements</option>
+            <option value="announcements">Notices</option>
             <option value="tickets">Tickets</option>
-            <option value="notes">Personal</option>
+            <option value="notes">Notes</option>
           </select>
         </div>
 
@@ -229,44 +225,10 @@ export const EmployeeHeader: React.FC<EmployeeHeaderProps> = ({
         <div className="bgg-dropdown-anchor">
           <button
             type="button"
-            className="bgg-btn-primary"
-            aria-expanded={quickActionsOpen}
-            onClick={() => {
-              setNotifDrawerOpen(false);
-              setProfileMenuOpen(false);
-              setSearchOpen(false);
-              setQuickActionsOpen((o) => !o);
-            }}
-          >
-            <Plus size={15} />
-            <span>Quick Actions</span>
-          </button>
-          {quickActionsOpen && (
-            <div className="bgg-dropdown-menu">
-              <button type="button" onClick={() => handleSelectNav('attendance')}>
-                <Clock size={15} /> Log Attendance
-              </button>
-              <button type="button" onClick={() => handleSelectNav('leaves')}>
-                Apply for Leave
-              </button>
-              <button type="button" onClick={() => handleSelectNav('expenses')}>
-                Submit Expense Claim
-              </button>
-              <button type="button" onClick={() => handleSelectNav('it-requests')}>
-                New IT / Access Ticket
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="bgg-dropdown-anchor">
-          <button
-            type="button"
             className="bgg-icon-btn bgg-notif-btn"
             aria-label="Notification center"
             aria-expanded={notifDrawerOpen}
             onClick={() => {
-              setQuickActionsOpen(false);
               setProfileMenuOpen(false);
               setSearchOpen(false);
               setNotifDrawerOpen((o) => !o);
@@ -312,18 +274,17 @@ export const EmployeeHeader: React.FC<EmployeeHeaderProps> = ({
             className="bgg-profile-pill"
             aria-expanded={profileMenuOpen}
             onClick={() => {
-              setQuickActionsOpen(false);
               setNotifDrawerOpen(false);
               setSearchOpen(false);
               setProfileMenuOpen((o) => !o);
             }}
           >
             <span className="bgg-avatar-circle">
-              <User size={16} />
+              {getInitials(overview?.employee.full_name)}
             </span>
             <span className="bgg-profile-pill-text">
               <strong>{overview?.employee.full_name ?? 'Employee'}</strong>
-              <span>{overview?.employee.employee_code ?? 'BGG'}</span>
+              <span>Employee &bull; {overview?.employee.employee_code ?? 'BGG'}</span>
             </span>
             <ChevronDown size={14} />
           </button>
@@ -333,7 +294,7 @@ export const EmployeeHeader: React.FC<EmployeeHeaderProps> = ({
                 My Profile
               </button>
               <button type="button" onClick={() => handleSelectNav('settings')}>
-                Account & Security
+                Account &amp; Security
               </button>
               <button
                 type="button"

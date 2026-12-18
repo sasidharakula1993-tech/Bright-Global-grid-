@@ -145,30 +145,34 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({ onLogout }
 
     if (loadError && !overview) {
       return (
-        <div className="bgg-card">
-          <div className="bgg-banner is-error">
-            <span>{loadError}</span>
-            <button type="button" className="bgg-btn-outline" onClick={() => loadOverview(true)}>
-              <RefreshCw size={14} />
-              <span>Retry</span>
-            </button>
+        <div className="bgg-emp-inner">
+          <div className="bgg-card">
+            <div className="bgg-banner is-error">
+              <span>{loadError}</span>
+              <button type="button" className="bgg-btn-outline" onClick={() => loadOverview(true)}>
+                <RefreshCw size={14} />
+                <span>Retry</span>
+              </button>
+            </div>
           </div>
         </div>
       );
     }
 
+    if (activeModule === 'dashboard') {
+      return renderModuleBody();
+    }
+
     return (
-      <>
-        {activeModule !== 'dashboard' && (
-          <PageHeader
-            kicker={`BRIGHT GRID · ${activeMeta.group.toUpperCase()}`}
-            title={activeMeta.label}
-            subtitle={activeMeta.subtitle}
-            onBackToOverview={() => setActiveModule('dashboard')}
-          />
-        )}
+      <div className="bgg-emp-inner">
+        <PageHeader
+          kicker={`BRIGHT GRID · ${activeMeta.group.toUpperCase()}`}
+          title={activeMeta.label}
+          subtitle={activeMeta.subtitle}
+          onBackToOverview={() => setActiveModule('dashboard')}
+        />
         {renderModuleBody()}
-      </>
+      </div>
     );
   };
 
