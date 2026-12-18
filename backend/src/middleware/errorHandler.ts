@@ -60,8 +60,13 @@ export function errorHandler(err: unknown, req: Request, res: Response, _next: N
 
   const candidate = (err && typeof err === 'object' ? err : {}) as PrismaOrHttpError;
 
-  // Express / body-parser malformed JSON or oversized payload
-  if (candidate.type === 'entity.parse.failed' || (err instanceof SyntaxError && candidate.status === 400)) {
+  // Express body-parser or Vercel Node runtime malformed JSON / oversized payload
+  if (
+    candidate.type === 'entity.parse.failed' ||
+    candidate.status === 400 ||
+    candidate.statusCode === 400 ||
+    (err instanceof SyntaxError && (candidate.status === 400 || candidate.statusCode === 400))
+  ) {
     recordDiagnosticError('INVALID_JSON', 400);
     res.status(400).json({
       success: false,

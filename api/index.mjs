@@ -10492,7 +10492,7 @@ function errorHandler(err, req, res, _next) {
     return;
   }
   const candidate = err && typeof err === "object" ? err : {};
-  if (candidate.type === "entity.parse.failed" || err instanceof SyntaxError && candidate.status === 400) {
+  if (candidate.type === "entity.parse.failed" || candidate.status === 400 || candidate.statusCode === 400 || err instanceof SyntaxError && (candidate.status === 400 || candidate.statusCode === 400)) {
     recordDiagnosticError("INVALID_JSON", 400);
     res.status(400).json({
       success: false,

@@ -45,6 +45,9 @@ describe('Production Stability, Error Mapping, Pooling & Diagnostics', () => {
     app.get('/tx-timeout', (_req, _res, next) => {
       next(Object.assign(new Error('Unable to start a transaction in the given time.'), { code: 'P2028' }));
     });
+    app.post('/vercel-bad-json', (_req, _res, next) => {
+      next(Object.assign(new Error('Invalid JSON'), { statusCode: 400 }));
+    });
     app.post('/json-target', (req, res) => {
       res.json({ ok: true, body: req.body });
     });
@@ -60,6 +63,10 @@ describe('Production Stability, Error Mapping, Pooling & Diagnostics', () => {
     const p2028Res = await request(app).get('/tx-timeout');
     expect(p2028Res.status).toBe(503);
     expect(p2028Res.body.error.code).toBe('DATABASE_UNAVAILABLE');
+
+    const vercelBadJson = await request(app).post('/vercel-bad-json');
+    expect(vercelBadJson.status).toBe(400);
+    expect(vercelBadJson.body.error.code).toBe('INVALID_JSON');
 
     const badJsonRes = await request(app)
       .post('/json-target')
