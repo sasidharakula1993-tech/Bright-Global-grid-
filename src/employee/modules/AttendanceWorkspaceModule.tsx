@@ -3,12 +3,8 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
-  Coffee,
   Download,
-  FileEdit,
   History,
-  LogIn,
-  LogOut,
   Repeat,
 } from 'lucide-react';
 import { employeeApi } from '../services/employeeApi';
@@ -40,29 +36,6 @@ export const AttendanceWorkspaceModule: React.FC<AttendanceWorkspaceModuleProps>
   const [loading, setLoading] = useState(true);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
-  // Manual Login Form State
-  const [loginDate, setLoginDate] = useState(today);
-  const [loginTime, setLoginTime] = useState('09:00');
-  const [workLocation, setWorkLocation] = useState('Hybrid');
-  const [loginRemarks, setLoginRemarks] = useState('');
-
-  // Manual Logout Form State
-  const [logoutDate, setLogoutDate] = useState(today);
-  const [logoutTime, setLogoutTime] = useState('18:00');
-  const [eodSummary, setEodSummary] = useState('');
-  const [logoutRemarks, setLogoutRemarks] = useState('');
-
-  // Break Form State
-  const [breakTime, setBreakTime] = useState('13:00');
-  const [breakType, setBreakType] = useState('Lunch Break');
-  const [breakNotes, setBreakNotes] = useState('');
-
-  // Correction Form State
-  const [corrDate, setCorrDate] = useState(today);
-  const [corrLogin, setCorrLogin] = useState('');
-  const [corrLogout, setCorrLogout] = useState('');
-  const [corrReason, setCorrReason] = useState('');
-
   // Shift Change State
   const [reqShiftId, setReqShiftId] = useState<number>(0);
   const [reqShiftDate, setReqShiftDate] = useState(today);
@@ -91,96 +64,6 @@ export const AttendanceWorkspaceModule: React.FC<AttendanceWorkspaceModuleProps>
     loadAll();
   }, [viewFilter]);
 
-  const handleManualLogin = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-    try {
-      const res = await employeeApi.submitManualLogin({
-        attendanceDate: loginDate,
-        manualLoginTime: loginTime,
-        workLocation,
-        remarks: loginRemarks,
-      });
-      setFeedback({ type: 'ok', text: res.message });
-      setLoginRemarks('');
-      await loadAll();
-      onChanged?.();
-    } catch (err) {
-      setFeedback({ type: 'err', text: (err as Error).message });
-    }
-  };
-
-  const handleManualLogout = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-    try {
-      const res = await employeeApi.submitManualLogout({
-        attendanceDate: logoutDate,
-        manualLogoutTime: logoutTime,
-        eodSummary,
-        remarks: logoutRemarks,
-      });
-      setFeedback({ type: 'ok', text: res.message });
-      setEodSummary('');
-      setLogoutRemarks('');
-      await loadAll();
-      onChanged?.();
-    } catch (err) {
-      setFeedback({ type: 'err', text: (err as Error).message });
-    }
-  };
-
-  const handleStartBreak = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-    try {
-      await employeeApi.startBreak({
-        attendanceDate: loginDate,
-        breakStart: breakTime,
-        breakType,
-        notes: breakNotes,
-      });
-      setFeedback({ type: 'ok', text: 'Break started and linked to attendance record.' });
-      setBreakNotes('');
-      await loadAll();
-    } catch (err) {
-      setFeedback({ type: 'err', text: (err as Error).message });
-    }
-  };
-
-  const handleEndBreak = async (breakId: number) => {
-    setFeedback(null);
-    try {
-      const nowTime = new Date().toTimeString().slice(0, 5);
-      const res = await employeeApi.endBreak({ breakId, breakEnd: breakTime || nowTime });
-      setFeedback({
-        type: 'ok',
-        text: `Break ended. Total break duration recorded: ${res.totalBreakMinutes} minutes.`,
-      });
-      await loadAll();
-    } catch (err) {
-      setFeedback({ type: 'err', text: (err as Error).message });
-    }
-  };
-
-  const handleCorrection = async (e: React.FormEvent) => {
-    e.preventDefault();
-    setFeedback(null);
-    try {
-      const res = await employeeApi.submitCorrection({
-        attendanceDate: corrDate,
-        requestedLoginTime: corrLogin || undefined,
-        requestedLogoutTime: corrLogout || undefined,
-        reason: corrReason,
-      });
-      setFeedback({ type: 'ok', text: res.message });
-      setCorrReason('');
-      await loadAll();
-    } catch (err) {
-      setFeedback({ type: 'err', text: (err as Error).message });
-    }
-  };
-
   const handleShiftChange = async (e: React.FormEvent) => {
     e.preventDefault();
     setFeedback(null);
@@ -208,8 +91,6 @@ export const AttendanceWorkspaceModule: React.FC<AttendanceWorkspaceModuleProps>
     if (categoryFilter === 'holiday') return Boolean(r.is_holiday_work);
     return true;
   });
-
-  const openBreak = (data?.breaks ?? []).find((b: Record<string, any>) => !b.break_end);
 
   const totalWorkMins = filteredRecords.reduce((s, r) => s + Number(r.total_work_minutes || 0), 0);
   const totalBreakMins = filteredRecords.reduce((s, r) => s + Number(r.total_break_minutes || 0), 0);
@@ -300,293 +181,65 @@ export const AttendanceWorkspaceModule: React.FC<AttendanceWorkspaceModuleProps>
         </div>
       </section>
 
-      {/* Manual Login & Manual Logout Forms */}
-      {subView !== 'shifts' && (
-        <section className="bgg-two-col">
-          <form className="bgg-card bgg-form-stack" onSubmit={handleManualLogin}>
-            <div className="bgg-card-header">
-              <div className="bgg-inline-icon-text">
-                <LogIn size={18} className="bgg-text-primary" />
-                <h3>Manual Login Time (Employee-Reported)</h3>
-              </div>
-              <span className="bgg-badge">Employee-Reported</span>
+      {subView === 'shifts' && (
+        <section className="bgg-card bgg-form-stack">
+          <div className="bgg-card-header">
+            <div className="bgg-inline-icon-text">
+              <Repeat size={18} className="bgg-text-primary" />
+              <h3>Assigned Shift & Shift Change Request</h3>
             </div>
-
+          </div>
+          {shiftData?.activeShift && (
+            <div className="bgg-highlight-box">
+              <strong>{shiftData.activeShift.name}</strong>
+              <p>
+                Hours: {shiftData.activeShift.start_time} – {shiftData.activeShift.end_time} &bull;{' '}
+                {shiftData.activeShift.is_night_shift ? 'Night Shift' : 'Day Shift'} (Grace:{' '}
+                {shiftData.activeShift.grace_minutes}m)
+              </p>
+            </div>
+          )}
+          <form className="bgg-form-stack" onSubmit={handleShiftChange}>
             <div className="bgg-form-grid-2">
               <label className="bgg-label">
-                Attendance Date
-                <input
-                  type="date"
-                  value={loginDate}
-                  onChange={(e) => setLoginDate(e.target.value)}
-                  required
-                />
+                Requested Shift
+                <select
+                  value={reqShiftId}
+                  onChange={(e) => setReqShiftId(Number(e.target.value))}
+                >
+                  {(shiftData?.shifts ?? []).map((s: Record<string, any>) => (
+                    <option key={s.id} value={s.id}>
+                      {s.name} ({s.start_time}-{s.end_time})
+                    </option>
+                  ))}
+                </select>
               </label>
               <label className="bgg-label">
-                Manual Login Time
+                Effective Date
                 <input
-                  type="time"
-                  value={loginTime}
-                  onChange={(e) => setLoginTime(e.target.value)}
+                  type="date"
+                  value={reqShiftDate}
+                  onChange={(e) => setReqShiftDate(e.target.value)}
                   required
                 />
               </label>
             </div>
-
             <label className="bgg-label">
-              Work Location
-              <select value={workLocation} onChange={(e) => setWorkLocation(e.target.value)}>
-                <option value="Office">Office</option>
-                <option value="Remote">Remote</option>
-                <option value="Hybrid">Hybrid</option>
-                <option value="Other">Other</option>
-              </select>
-            </label>
-
-            <label className="bgg-label">
-              Optional Remarks
+              Reason
               <input
                 type="text"
-                placeholder="Shift notes or work location details"
-                value={loginRemarks}
-                onChange={(e) => setLoginRemarks(e.target.value)}
-              />
-            </label>
-
-            <button type="submit" className="bgg-btn-primary">
-              SUBMIT LOGIN TIME
-            </button>
-          </form>
-
-          <form className="bgg-card bgg-form-stack" onSubmit={handleManualLogout}>
-            <div className="bgg-card-header">
-              <div className="bgg-inline-icon-text">
-                <LogOut size={18} className="bgg-text-primary" />
-                <h3>Manual Logout Time (Employee-Reported)</h3>
-              </div>
-              <span className="bgg-badge">Links to Login</span>
-            </div>
-
-            <div className="bgg-form-grid-2">
-              <label className="bgg-label">
-                Attendance Date
-                <input
-                  type="date"
-                  value={logoutDate}
-                  onChange={(e) => setLogoutDate(e.target.value)}
-                  required
-                />
-              </label>
-              <label className="bgg-label">
-                Manual Logout Time
-                <input
-                  type="time"
-                  value={logoutTime}
-                  onChange={(e) => setLogoutTime(e.target.value)}
-                  required
-                />
-              </label>
-            </div>
-
-            <label className="bgg-label">
-              End-of-Day Work Summary
-              <textarea
-                rows={2}
-                placeholder="Summarize key tasks and deliverables completed today"
-                value={eodSummary}
-                onChange={(e) => setEodSummary(e.target.value)}
+                placeholder="Business or schedule justification"
+                value={reqShiftReason}
+                onChange={(e) => setReqShiftReason(e.target.value)}
                 required
               />
             </label>
-
-            <label className="bgg-label">
-              Optional Remarks
-              <input
-                type="text"
-                placeholder="Overtime or early departure context"
-                value={logoutRemarks}
-                onChange={(e) => setLogoutRemarks(e.target.value)}
-              />
-            </label>
-
             <button type="submit" className="bgg-btn-primary">
-              SUBMIT LOGOUT TIME
+              Submit Shift Change Request
             </button>
           </form>
         </section>
       )}
-
-      {/* Break Management & Attendance Corrections */}
-      <section className="bgg-two-col">
-        <div className="bgg-card bgg-form-stack">
-          <div className="bgg-card-header">
-            <div className="bgg-inline-icon-text">
-              <Coffee size={18} className="bgg-text-primary" />
-              <h3>Break Management</h3>
-            </div>
-            {openBreak && <span className="bgg-badge bgg-badge-high">Active Break</span>}
-          </div>
-
-          <form className="bgg-form-stack" onSubmit={handleStartBreak}>
-            <div className="bgg-form-grid-2">
-              <label className="bgg-label">
-                Break Time (HH:MM)
-                <input
-                  type="time"
-                  value={breakTime}
-                  onChange={(e) => setBreakTime(e.target.value)}
-                  required
-                />
-              </label>
-              <label className="bgg-label">
-                Break Type
-                <select value={breakType} onChange={(e) => setBreakType(e.target.value)}>
-                  <option value="Lunch Break">Lunch Break</option>
-                  <option value="Short Rest Break">Short Rest Break</option>
-                  <option value="Personal Break">Personal Break</option>
-                </select>
-              </label>
-            </div>
-            <div className="bgg-inline-actions">
-              <button type="submit" className="bgg-btn-outline" disabled={Boolean(openBreak)}>
-                Break Start
-              </button>
-              {openBreak && (
-                <button
-                  type="button"
-                  className="bgg-btn-primary"
-                  onClick={() => handleEndBreak(openBreak.id)}
-                >
-                  End Active Break (Started {openBreak.break_start})
-                </button>
-              )}
-            </div>
-          </form>
-
-          <div className="bgg-list-stack">
-            {(data?.breaks ?? []).slice(0, 5).map((b: Record<string, any>) => (
-              <div key={b.id} className="bgg-list-row">
-                <div>
-                  <strong>{b.break_type}</strong>
-                  <p className="bgg-muted-text">
-                    {b.break_start} &rarr; {b.break_end ?? 'In Progress'}
-                  </p>
-                </div>
-                <span className="bgg-badge">{b.duration_minutes} mins</span>
-              </div>
-            ))}
-          </div>
-        </div>
-
-        {subView === 'shifts' ? (
-          <div className="bgg-card bgg-form-stack">
-            <div className="bgg-card-header">
-              <div className="bgg-inline-icon-text">
-                <Repeat size={18} className="bgg-text-primary" />
-                <h3>Assigned Shift & Shift Change Request</h3>
-              </div>
-            </div>
-            {shiftData?.activeShift && (
-              <div className="bgg-highlight-box">
-                <strong>{shiftData.activeShift.name}</strong>
-                <p>
-                  Hours: {shiftData.activeShift.start_time} – {shiftData.activeShift.end_time} &bull;{' '}
-                  {shiftData.activeShift.is_night_shift ? 'Night Shift' : 'Day Shift'} (Grace:{' '}
-                  {shiftData.activeShift.grace_minutes}m)
-                </p>
-              </div>
-            )}
-            <form className="bgg-form-stack" onSubmit={handleShiftChange}>
-              <div className="bgg-form-grid-2">
-                <label className="bgg-label">
-                  Requested Shift
-                  <select
-                    value={reqShiftId}
-                    onChange={(e) => setReqShiftId(Number(e.target.value))}
-                  >
-                    {(shiftData?.shifts ?? []).map((s: Record<string, any>) => (
-                      <option key={s.id} value={s.id}>
-                        {s.name} ({s.start_time}-{s.end_time})
-                      </option>
-                    ))}
-                  </select>
-                </label>
-                <label className="bgg-label">
-                  Effective Date
-                  <input
-                    type="date"
-                    value={reqShiftDate}
-                    onChange={(e) => setReqShiftDate(e.target.value)}
-                    required
-                  />
-                </label>
-              </div>
-              <label className="bgg-label">
-                Reason
-                <input
-                  type="text"
-                  placeholder="Business or schedule justification"
-                  value={reqShiftReason}
-                  onChange={(e) => setReqShiftReason(e.target.value)}
-                  required
-                />
-              </label>
-              <button type="submit" className="bgg-btn-primary">
-                Submit Shift Change Request
-              </button>
-            </form>
-          </div>
-        ) : (
-          <form className="bgg-card bgg-form-stack" onSubmit={handleCorrection}>
-            <div className="bgg-card-header">
-              <div className="bgg-inline-icon-text">
-                <FileEdit size={18} className="bgg-text-primary" />
-                <h3>Controlled Attendance Correction Request</h3>
-              </div>
-            </div>
-            <div className="bgg-form-grid-3">
-              <label className="bgg-label">
-                Date
-                <input
-                  type="date"
-                  value={corrDate}
-                  onChange={(e) => setCorrDate(e.target.value)}
-                  required
-                />
-              </label>
-              <label className="bgg-label">
-                Requested Login
-                <input
-                  type="time"
-                  value={corrLogin}
-                  onChange={(e) => setCorrLogin(e.target.value)}
-                />
-              </label>
-              <label className="bgg-label">
-                Requested Logout
-                <input
-                  type="time"
-                  value={corrLogout}
-                  onChange={(e) => setCorrLogout(e.target.value)}
-                />
-              </label>
-            </div>
-            <label className="bgg-label">
-              Correction Reason
-              <input
-                type="text"
-                placeholder="Explain discrepancy for manager/HR review"
-                value={corrReason}
-                onChange={(e) => setCorrReason(e.target.value)}
-                required
-              />
-            </label>
-            <button type="submit" className="bgg-btn-outline">
-              Submit Correction Request
-            </button>
-          </form>
-        )}
-      </section>
 
       {/* Attendance History Table */}
       <section className="bgg-card">

@@ -135,9 +135,10 @@ describe('EmployeeDashboard Enterprise UI & Navigation', () => {
     await user.click(screen.getByRole('button', { name: /^Attendance$/i }));
 
     await waitFor(() => {
-      expect(screen.getByRole('button', { name: 'SUBMIT LOGIN TIME' })).toBeInTheDocument();
-      expect(screen.getByRole('button', { name: 'SUBMIT LOGOUT TIME' })).toBeInTheDocument();
+      expect(screen.getByRole('button', { name: /Start Work/i })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Calendar Grid' })).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'SUBMIT LOGIN TIME' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'SUBMIT LOGOUT TIME' })).not.toBeInTheDocument();
     });
 
     // Navigate to Salary & Payslips
