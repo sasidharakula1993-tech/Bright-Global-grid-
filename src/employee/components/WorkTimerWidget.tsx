@@ -9,6 +9,8 @@ interface WorkTimerWidgetProps {
   compact?: boolean;
 }
 
+const DEFAULT_SHIFT_SECONDS = 8 * 3600;
+
 function formatHms(totalSeconds: number): string {
   const safe = Math.max(0, Math.floor(totalSeconds));
   const hrs = Math.floor(safe / 3600);
@@ -31,16 +33,34 @@ function formatLocalTime(isoString: string | null): string {
   return parsed.toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' });
 }
 
-function computeElapsedSeconds(session: WorkSessionState | null, nowMs: number): number {
-  if (!session) return 0;
+function computeLiveMetrics(session: WorkSessionState | null, nowMs: number) {
+  const shiftTarget = session?.shiftTargetSeconds ?? DEFAULT_SHIFT_SECONDS;
+  if (!session) {
+    return { sessionSeconds: 0, totalWorkedSeconds: 0, remainingSeconds: shiftTarget, overtimeSeconds: 0 };
+  }
+
+  const priorSeconds = Math.max(0, session.priorSeconds ?? 0);
   if (session.active && session.startedAt) {
     const startMs = Date.parse(session.startedAt);
     if (Number.isFinite(startMs)) {
       const gross = Math.max(0, Math.floor((nowMs - startMs) / 1000));
-      return Math.max(0, gross - (session.breakMinutes ?? 0) * 60);
+      const segmentSecs =
+        priorSeconds > 0 ? gross : Math.max(0, gross - (session.breakMinutes ?? 0) * 60);
+      const totalWorkedSeconds = priorSeconds + segmentSecs;
+      const remainingSeconds = Math.max(0, shiftTarget - totalWorkedSeconds);
+      const overtimeSeconds = Math.max(0, totalWorkedSeconds - shiftTarget);
+      return { sessionSeconds: segmentSecs, totalWorkedSeconds, remainingSeconds, overtimeSeconds };
     }
   }
-  return Math.max(0, session.workedSeconds ?? (session.totalWorkMinutes ?? 0) * 60);
+
+  const totalWorkedSeconds = Math.max(
+    0,
+    session.workedSeconds ?? (session.totalWorkMinutes ?? 0) * 60,
+  );
+  const sessionSeconds = Math.max(0, session.sessionSeconds ?? totalWorkedSeconds);
+  const remainingSeconds = Math.max(0, shiftTarget - totalWorkedSeconds);
+  const overtimeSeconds = Math.max(0, totalWorkedSeconds - shiftTarget);
+  return { sessionSeconds, totalWorkedSeconds, remainingSeconds, overtimeSeconds };
 }
 
 /**
@@ -89,11 +109,12 @@ export const WorkTimerWidget: React.FC<WorkTimerWidgetProps> = ({
     return () => window.clearInterval(id);
   }, [session?.active, session?.startedAt]);
 
-  const elapsedSeconds = computeElapsedSeconds(session, nowMs);
+  const { sessionSeconds, totalWorkedSeconds, remainingSeconds, overtimeSeconds } =
+    computeLiveMetrics(session, nowMs);
   const status = session?.status ?? 'IDLE';
 
-  const handleStartWork = async () => {
-    if (busy || status !== 'IDLE') return;
+  const handleStartLoginTime = async () => {
+    if (busy || status === 'ACTIVE') return;
     setBusy(true);
     setErrorMsg(null);
     setStatusMsg(null);
@@ -150,6 +171,14 @@ export const WorkTimerWidget: React.FC<WorkTimerWidgetProps> = ({
   const workStatusText =
     status === 'ACTIVE' ? 'Active' : status === 'COMPLETED' ? 'Completed' : 'Not Started';
 
+  const displayClockSeconds =
+    status === 'ACTIVE' ? sessionSeconds : totalWorkedSeconds;
+
+  const countdownText =
+    overtimeSeconds > 0
+      ? `+${formatHms(overtimeSeconds)} OT`
+      : formatHms(remainingSeconds);
+
   return (
     <section
       className={`bgg-emp-work-timer ${compact ? 'is-compact' : ''} ${status === 'ACTIVE' ? 'is-running' : ''}`}
@@ -176,27 +205,27 @@ export const WorkTimerWidget: React.FC<WorkTimerWidgetProps> = ({
       <div className="bgg-emp-timer-body">
         <div className="bgg-emp-timer-clock-wrap">
           <div className="bgg-emp-timer-clock" aria-live="off">
-            {formatHms(elapsedSeconds)}
+            {formatHms(displayClockSeconds)}
           </div>
           <div className="bgg-emp-timer-meta-note">
             {status === 'ACTIVE'
-              ? 'Live duration synced to server start timestamp'
+              ? `Live session timer • 8h Shift Countdown: ${countdownText}`
               : status === 'COMPLETED'
-                ? `Session saved (${formatLocalTime(session?.startedAt ?? null)} – ${formatLocalTime(session?.endedAt ?? null)})`
-                : 'Click Start Work to begin tracking today’s shift'}
+                ? `Session saved (${formatLocalTime(session?.startedAt ?? null)} – ${formatLocalTime(session?.endedAt ?? null)}) • Click Start Login Time to continue`
+                : 'Click Start Login Time to begin your shift countdown'}
           </div>
         </div>
 
         <div className="bgg-emp-timer-actions">
-          {status === 'IDLE' && (
+          {(status === 'IDLE' || status === 'COMPLETED') && (
             <button
               type="button"
               className="bgg-emp-timer-btn is-start"
               disabled={busy}
-              onClick={handleStartWork}
+              onClick={handleStartLoginTime}
             >
               <Play size={16} aria-hidden="true" />
-              <span>{busy ? 'Starting...' : 'Start Work'}</span>
+              <span>{busy ? 'Starting...' : 'Start Login Time'}</span>
             </button>
           )}
 
@@ -236,7 +265,13 @@ export const WorkTimerWidget: React.FC<WorkTimerWidgetProps> = ({
         </div>
         <div className="bgg-emp-timer-stat">
           <span className="bgg-emp-timer-stat-label">Today&apos;s Total</span>
-          <strong className="bgg-emp-timer-stat-val">{formatHoursMinutes(elapsedSeconds)}</strong>
+          <strong className="bgg-emp-timer-stat-val">{formatHoursMinutes(totalWorkedSeconds)}</strong>
+        </div>
+        <div className="bgg-emp-timer-stat">
+          <span className="bgg-emp-timer-stat-label">Shift Countdown</span>
+          <strong className={`bgg-emp-timer-stat-val ${status === 'ACTIVE' ? 'is-accent' : ''}`}>
+            {countdownText}
+          </strong>
         </div>
       </div>
 

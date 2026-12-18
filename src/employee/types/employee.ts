@@ -67,8 +67,11 @@ export interface WorkSessionState {
   startedAt: string | null;
   endedAt: string | null;
   breakMinutes: number;
+  priorSeconds?: number;
+  sessionSeconds?: number;
   workedSeconds: number;
   totalWorkMinutes: number;
+  shiftTargetSeconds?: number;
   workLocation: string | null;
 }
 

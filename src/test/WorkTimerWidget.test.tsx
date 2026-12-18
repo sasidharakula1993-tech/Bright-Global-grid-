@@ -4,7 +4,7 @@ import { WorkTimerWidget } from '../employee/components/WorkTimerWidget';
 import { employeeApi } from '../employee/services/employeeApi';
 
 describe('WorkTimerWidget (One-Click Working Hours)', () => {
-  it('renders Start Work in IDLE state, transitions to ACTIVE on click, persists timer on remount, and ends cleanly', async () => {
+  it('renders Start Login Time in IDLE and COMPLETED states, counts live + shift countdown, persists on remount, and ends cleanly', async () => {
     const serverStart = new Date(Date.now() - 3665 * 1000).toISOString(); // 01h 01m 05s ago
     const startSpy = vi.spyOn(employeeApi, 'startWork').mockResolvedValue({
       record: { id: 'att-1' },
@@ -16,11 +16,14 @@ describe('WorkTimerWidget (One-Click Working Hours)', () => {
         startedAt: serverStart,
         endedAt: null,
         breakMinutes: 0,
+        priorSeconds: 0,
+        sessionSeconds: 3665,
         workedSeconds: 3665,
         totalWorkMinutes: 61,
+        shiftTargetSeconds: 28800,
         workLocation: 'Office',
       },
-      message: 'Work session started. Working hours timer is running.',
+      message: 'Login time started. Countdown timer is running.',
     });
 
     const getSpy = vi.spyOn(employeeApi, 'getWorkSession').mockResolvedValue({
@@ -32,8 +35,11 @@ describe('WorkTimerWidget (One-Click Working Hours)', () => {
         startedAt: serverStart,
         endedAt: null,
         breakMinutes: 0,
+        priorSeconds: 0,
+        sessionSeconds: 3665,
         workedSeconds: 3665,
         totalWorkMinutes: 61,
+        shiftTargetSeconds: 28800,
         workLocation: 'Office',
       },
     });
@@ -48,8 +54,11 @@ describe('WorkTimerWidget (One-Click Working Hours)', () => {
         startedAt: serverStart,
         endedAt: new Date().toISOString(),
         breakMinutes: 0,
+        priorSeconds: 0,
+        sessionSeconds: 3665,
         workedSeconds: 3665,
         totalWorkMinutes: 61,
+        shiftTargetSeconds: 28800,
         workLocation: 'Office',
       },
       workedSeconds: 3665,
@@ -66,8 +75,11 @@ describe('WorkTimerWidget (One-Click Working Hours)', () => {
           startedAt: null,
           endedAt: null,
           breakMinutes: 0,
+          priorSeconds: 0,
+          sessionSeconds: 0,
           workedSeconds: 0,
           totalWorkMinutes: 0,
+          shiftTargetSeconds: 28800,
           workLocation: null,
         }}
       />,
@@ -75,8 +87,9 @@ describe('WorkTimerWidget (One-Click Working Hours)', () => {
 
     expect(screen.getByText('READY TO START')).toBeTruthy();
     expect(screen.getByText('00:00:00')).toBeTruthy();
+    expect(screen.getByText('08:00:00')).toBeTruthy();
 
-    fireEvent.click(screen.getByRole('button', { name: /Start Work/i }));
+    fireEvent.click(screen.getByRole('button', { name: /Start Login Time/i }));
 
     await waitFor(() => {
       expect(startSpy).toHaveBeenCalledTimes(1);
@@ -100,6 +113,7 @@ describe('WorkTimerWidget (One-Click Working Hours)', () => {
     await waitFor(() => {
       expect(endSpy).toHaveBeenCalledTimes(1);
       expect(screen.getByText('SHIFT COMPLETED')).toBeTruthy();
+      expect(screen.getByRole('button', { name: /Start Login Time/i })).toBeTruthy();
     });
 
     startSpy.mockRestore();

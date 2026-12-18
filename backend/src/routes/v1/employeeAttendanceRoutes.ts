@@ -361,12 +361,13 @@ export function createEmployeeAttendanceRouter(
         where: { employeeId_attendanceDate: { employeeId: empId, attendanceDate: today } },
       });
 
-      if (existing) {
-        const isClosed = Boolean(existing.reportedLogoutTime || existing.logoutServerSubmittedAt);
+      const isClosedExisting = Boolean(
+        existing && (existing.reportedLogoutTime || existing.logoutServerSubmittedAt),
+      );
+
+      if (existing && !isClosedExisting) {
         throw new ConflictError(
-          isClosed
-            ? `Today's work session (${today}) is already completed. Submit an attendance correction request if an adjustment is needed.`
-            : `An active work session is already running for ${today}. End your current session before starting a new one.`,
+          `An active work session is already running for ${today}. End your current session before starting a new one.`,
         );
       }
 
@@ -379,34 +380,48 @@ export function createEmployeeAttendanceRouter(
         }),
       ]);
 
-      const resolvedLocation = workLocation ?? profile?.workLocation ?? 'Office';
+      const resolvedLocation = workLocation ?? existing?.loginLocation ?? profile?.workLocation ?? 'Office';
       const resolvedRemarks = remarks ? `One-click Start Work — ${remarks}` : 'One-click Start Work';
       const shiftStartMins = parseTimeToMinutes(activeShift?.shift.startTime ?? '09:00') ?? 540;
       const grace = activeShift?.shift.graceMinutes ?? 15;
       const loginMins = now.getUTCHours() * 60 + now.getUTCMinutes();
-      const isLate = loginMins > shiftStartMins + grace;
+      const isLate = existing ? existing.isLate : loginMins > shiftStartMins + grace;
 
       const created = await prisma.$transaction(async (tx) => {
-        const row = await tx.attendanceRecord.create({
-          data: {
-            employeeId: empId,
-            attendanceDate: today,
-            reportedLoginTime: startTimeHhmm,
-            loginLocation: resolvedLocation,
-            loginRemarks: resolvedRemarks,
-            loginServerSubmittedAt: now,
-            status: 'Work In Progress',
-            isLate,
-            isHolidayWork: Boolean(holiday),
-          },
-        });
+        const row = existing
+          ? await tx.attendanceRecord.update({
+              where: { id: existing.id },
+              data: {
+                loginLocation: resolvedLocation,
+                loginRemarks: resolvedRemarks,
+                loginServerSubmittedAt: now,
+                reportedLogoutTime: null,
+                logoutServerSubmittedAt: null,
+                status: 'Work In Progress',
+              },
+            })
+          : await tx.attendanceRecord.create({
+              data: {
+                employeeId: empId,
+                attendanceDate: today,
+                reportedLoginTime: startTimeHhmm,
+                loginLocation: resolvedLocation,
+                loginRemarks: resolvedRemarks,
+                loginServerSubmittedAt: now,
+                status: 'Work In Progress',
+                isLate,
+                isHolidayWork: Boolean(holiday),
+              },
+            });
 
         await tx.attendanceAuditLog.create({
           data: {
             attendanceId: row.id,
             employeeId: empId,
-            action: 'ONE_CLICK_START_WORK',
-            previousDataJson: {},
+            action: existing ? 'ONE_CLICK_RESUME_WORK' : 'ONE_CLICK_START_WORK',
+            previousDataJson: existing
+              ? { priorMinutes: existing.totalWorkMinutes, previousLogoutTime: existing.reportedLogoutTime }
+              : {},
             newDataJson: {
               attendanceDate: today,
               startedAt: now.toISOString(),
@@ -420,7 +435,7 @@ export function createEmployeeAttendanceRouter(
         await writeAuditLog(tx as unknown as PrismaClient, {
           userId: req.userAuth!.userId,
           employeeId: empId,
-          action: 'ATTENDANCE_START_WORK',
+          action: existing ? 'ATTENDANCE_RESUME_WORK' : 'ATTENDANCE_START_WORK',
           entityType: 'attendance',
           entityId: row.id,
           details: { attendanceDate: today, startedAt: now.toISOString(), workLocation: resolvedLocation },
@@ -430,10 +445,12 @@ export function createEmployeeAttendanceRouter(
         return row;
       });
 
-      res.status(201).json({
+      res.status(existing ? 200 : 201).json({
         record: serializeAttendanceRecord(created, today),
         workSession: buildWorkSessionState(created, now, today),
-        message: 'Work session started. Working hours timer is running.',
+        message: existing
+          ? 'Login time restarted. Countdown timer is running and accumulating to today’s total.'
+          : 'Login time started. Countdown timer is running.',
       });
     } catch (err) {
       next(err);
@@ -482,23 +499,33 @@ export function createEmployeeAttendanceRouter(
         prisma.attendanceBreak.findMany({ where: { attendanceId: openRecord.id, employeeId: empId } }),
       ]);
 
-      let breakMinutes = 0;
+      const priorMinutes = Number(openRecord.totalWorkMinutes ?? 0);
+      let segmentBreakMinutes = 0;
       const openBreakIds: Array<{ id: string; extraMins: number }> = [];
       for (const b of breaksForRecord) {
+        if (priorMinutes > 0 && b.breakStart.getTime() < openRecord.loginServerSubmittedAt.getTime()) {
+          continue;
+        }
         if (b.breakEnd) {
-          breakMinutes += Number(b.durationMinutes ?? 0);
+          segmentBreakMinutes += Number(b.durationMinutes ?? 0);
         } else {
           const extraMins = Math.max(0, Math.floor((now.getTime() - b.breakStart.getTime()) / 60000));
-          breakMinutes += extraMins;
+          segmentBreakMinutes += extraMins;
           openBreakIds.push({ id: b.id, extraMins });
         }
       }
-      if (breaksForRecord.length === 0) {
-        breakMinutes = Number(openRecord.totalBreakMinutes ?? 0);
+      if (breaksForRecord.length === 0 && priorMinutes === 0) {
+        segmentBreakMinutes = Number(openRecord.totalBreakMinutes ?? 0);
       }
 
+      const breakMinutes =
+        priorMinutes > 0
+          ? Number(openRecord.totalBreakMinutes ?? 0) + segmentBreakMinutes
+          : segmentBreakMinutes;
+
       const grossSeconds = Math.max(0, Math.floor((now.getTime() - openRecord.loginServerSubmittedAt.getTime()) / 1000));
-      const workedSeconds = Math.max(0, grossSeconds - breakMinutes * 60);
+      const segmentNetSeconds = Math.max(0, grossSeconds - segmentBreakMinutes * 60);
+      const workedSeconds = priorMinutes * 60 + segmentNetSeconds;
       const netWorkMinutes = Math.floor(workedSeconds / 60);
       const isNightShift = Boolean(activeShift?.shift.isNightShift);
       const shiftEndMins = parseTimeToMinutes(activeShift?.shift.endTime ?? '18:00') ?? 1080;

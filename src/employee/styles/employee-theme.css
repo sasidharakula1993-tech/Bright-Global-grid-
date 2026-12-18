@@ -1344,10 +1344,17 @@
 
 .bgg-emp-portal .bgg-emp-timer-stats {
   display: grid;
-  grid-template-columns: repeat(3, minmax(0, 1fr));
+  grid-template-columns: repeat(4, minmax(0, 1fr));
   gap: 10px;
   padding-top: 12px;
   border-top: 1px solid var(--emp-bg);
+}
+
+.bgg-emp-portal .bgg-emp-timer-actions {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  flex-wrap: wrap;
 }
 
 .bgg-emp-portal .bgg-emp-timer-stat {

@@ -344,8 +344,11 @@ export interface WorkSessionDto {
   startedAt: string | null;
   endedAt: string | null;
   breakMinutes: number;
+  priorSeconds: number;
+  sessionSeconds: number;
   workedSeconds: number;
   totalWorkMinutes: number;
+  shiftTargetSeconds: number;
   workLocation: string | null;
 }
 
@@ -389,6 +392,7 @@ export function buildWorkSessionState(
   record: AttendanceRecordSerializerInput | null | undefined,
   now = new Date(),
   fallbackDate?: string,
+  shiftTargetSeconds = 8 * 3600,
 ): WorkSessionDto {
   const today = fallbackDate ?? now.toISOString().slice(0, 10);
   if (!record) {
@@ -400,8 +404,11 @@ export function buildWorkSessionState(
       startedAt: null,
       endedAt: null,
       breakMinutes: 0,
+      priorSeconds: 0,
+      sessionSeconds: 0,
       workedSeconds: 0,
       totalWorkMinutes: 0,
+      shiftTargetSeconds,
       workLocation: null,
     };
   }
@@ -409,11 +416,14 @@ export function buildWorkSessionState(
   const startMs = new Date(record.loginServerSubmittedAt).getTime();
   const startedAtIso = Number.isFinite(startMs) ? new Date(startMs).toISOString() : null;
   const breakMinutes = Number(record.totalBreakMinutes ?? 0);
+  const priorSeconds = Math.max(0, Number(record.totalWorkMinutes ?? 0) * 60);
   const isClosed = Boolean(record.reportedLogoutTime || record.logoutServerSubmittedAt);
 
   if (!isClosed && Number.isFinite(startMs)) {
     const grossSeconds = Math.max(0, Math.floor((now.getTime() - startMs) / 1000));
-    const workedSeconds = Math.max(0, grossSeconds - breakMinutes * 60);
+    const sessionSeconds =
+      priorSeconds > 0 ? grossSeconds : Math.max(0, grossSeconds - breakMinutes * 60);
+    const workedSeconds = priorSeconds + sessionSeconds;
     return {
       status: 'ACTIVE',
       active: true,
@@ -422,8 +432,11 @@ export function buildWorkSessionState(
       startedAt: startedAtIso,
       endedAt: null,
       breakMinutes,
+      priorSeconds,
+      sessionSeconds,
       workedSeconds,
       totalWorkMinutes: Math.floor(workedSeconds / 60),
+      shiftTargetSeconds,
       workLocation: record.loginLocation,
     };
   }
@@ -433,10 +446,15 @@ export function buildWorkSessionState(
   const isOneClick =
     record.loginRemarks.includes('One-click Start Work') ||
     Boolean(record.logoutRemarks?.includes('One-click End Work'));
-  const workedSeconds =
+  const lastSegmentSeconds =
     isOneClick && Number.isFinite(startMs) && Number.isFinite(endMs)
-      ? Math.max(0, Math.floor((endMs - startMs) / 1000) - breakMinutes * 60)
-      : Math.max(0, Number(record.totalWorkMinutes ?? 0) * 60);
+      ? Math.max(0, Math.floor((endMs - startMs) / 1000))
+      : 0;
+  const singleSessionSeconds =
+    isOneClick && Number.isFinite(startMs) && Number.isFinite(endMs)
+      ? Math.max(0, lastSegmentSeconds - breakMinutes * 60)
+      : priorSeconds;
+  const workedSeconds = Math.max(priorSeconds, singleSessionSeconds);
 
   return {
     status: 'COMPLETED',
@@ -446,8 +464,11 @@ export function buildWorkSessionState(
     startedAt: startedAtIso,
     endedAt: endedAtIso,
     breakMinutes,
+    priorSeconds: Math.max(0, workedSeconds - singleSessionSeconds),
+    sessionSeconds: lastSegmentSeconds || workedSeconds,
     workedSeconds,
     totalWorkMinutes: Number(record.totalWorkMinutes ?? 0),
+    shiftTargetSeconds,
     workLocation: record.loginLocation,
   };
 }

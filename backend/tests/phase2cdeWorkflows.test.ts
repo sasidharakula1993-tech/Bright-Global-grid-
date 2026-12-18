@@ -735,5 +735,14 @@ describe('Phase 2C–2E Employee Management, Attendance & Workflow APIs', () => 
     expect(endRes.body.workSession.active).toBe(false);
     expect(typeof endRes.body.workSession.endedAt).toBe('string');
     expect(endRes.body.record.reported_logout_time).toBeTruthy();
+
+    // Clicking Start Login Time after COMPLETED reopens session cleanly and accumulates prior work
+    const restartRes = await request(app)
+      .post('/api/employee/attendance/start-work')
+      .set('Cookie', empCookie)
+      .send({});
+    expect(restartRes.status).toBe(200);
+    expect(restartRes.body.workSession.status).toBe('ACTIVE');
+    expect(restartRes.body.workSession.active).toBe(true);
   });
 });
