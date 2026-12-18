@@ -3,7 +3,6 @@ import {
   AlertCircle,
   CheckCircle2,
   Clock,
-  Download,
   History,
   Repeat,
 } from 'lucide-react';
@@ -128,15 +127,6 @@ export const AttendanceWorkspaceModule: React.FC<AttendanceWorkspaceModuleProps>
             <strong>Employee-Reported Times</strong> with separate server submission timestamps and immutable audit history.
           </p>
         </div>
-
-        <a
-          href="/api/employee/attendance/export"
-          className="bgg-btn-outline"
-          download="bright-grid-attendance-report.csv"
-        >
-          <Download size={16} />
-          <span>Export Attendance CSV</span>
-        </a>
       </div>
 
       {feedback && (
