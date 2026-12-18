@@ -5,6 +5,7 @@ import { PageHeader } from './components/PageHeader';
 import { getModuleMeta } from './constants/navigation';
 import { EmployeeLayout } from './layout/EmployeeLayout';
 import { AttendanceWorkspaceModule } from './modules/AttendanceWorkspaceModule';
+import { EmployeeAttendanceDashboard } from './modules/EmployeeAttendanceDashboard';
 import { GrowthSupportSecurityModule } from './modules/GrowthSupportSecurityModule';
 import { HomeOverviewModule } from './modules/HomeOverviewModule';
 import { LeavesCalendarMeetingsModule } from './modules/LeavesCalendarMeetingsModule';
@@ -101,6 +102,13 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({ onLogout }
           />
         ) : null;
       case 'attendance':
+        return (
+          <EmployeeAttendanceDashboard
+            joiningDate={overview?.employee.joining_date}
+            onBackToDashboard={() => setActiveModule('dashboard')}
+            onChanged={handleModuleChanged}
+          />
+        );
       case 'working-hours':
       case 'shifts':
         return <AttendanceWorkspaceModule subView={activeModule} onChanged={handleModuleChanged} />;
@@ -161,6 +169,10 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({ onLogout }
 
     if (activeModule === 'dashboard') {
       return renderModuleBody();
+    }
+
+    if (activeModule === 'attendance') {
+      return <div className="bgg-emp-inner">{renderModuleBody()}</div>;
     }
 
     return (

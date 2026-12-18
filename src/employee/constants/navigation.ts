@@ -99,7 +99,7 @@ export const SIDEBAR_GROUPS: SidebarNavGroup[] = [
         label: 'Attendance',
         icon: Clock,
         group: 'Time & Attendance',
-        subtitle: 'Check-in/out logs, breaks, and attendance corrections',
+        subtitle: 'Track your daily attendance, monthly presence and attendance history',
       },
       {
         id: 'working-hours',

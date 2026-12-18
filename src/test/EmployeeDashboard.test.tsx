@@ -131,14 +131,24 @@ describe('EmployeeDashboard Enterprise UI & Navigation', () => {
     expect(screen.getByText('Monthly Working Hours')).toBeInTheDocument();
     expect(screen.getByText('Pending Approvals')).toBeInTheDocument();
 
-    // Navigate to Attendance module via sidebar
+    // Navigate to Attendance module via sidebar (separated from Working Hours timer)
     await user.click(screen.getByRole('button', { name: /^Attendance$/i }));
+
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Attendance' })).toBeInTheDocument();
+      expect(screen.getByText('Present Days')).toBeInTheDocument();
+      expect(screen.getByText('Attendance Percentage')).toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: /Start Login Time/i })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'SUBMIT LOGIN TIME' })).not.toBeInTheDocument();
+      expect(screen.queryByRole('button', { name: 'SUBMIT LOGOUT TIME' })).not.toBeInTheDocument();
+    });
+
+    // Navigate to Working Hours module via sidebar -> owns live Start Login Time timer
+    await user.click(screen.getByRole('button', { name: /^Working Hours$/i }));
 
     await waitFor(() => {
       expect(screen.getByRole('button', { name: /Start Login Time/i })).toBeInTheDocument();
       expect(screen.getByRole('button', { name: 'Calendar Grid' })).toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'SUBMIT LOGIN TIME' })).not.toBeInTheDocument();
-      expect(screen.queryByRole('button', { name: 'SUBMIT LOGOUT TIME' })).not.toBeInTheDocument();
     });
 
     // Navigate to Salary & Payslips

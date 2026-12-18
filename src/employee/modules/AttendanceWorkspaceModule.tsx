@@ -10,7 +10,7 @@ import { employeeApi } from '../services/employeeApi';
 import { WorkTimerWidget } from '../components/WorkTimerWidget';
 
 interface AttendanceWorkspaceModuleProps {
-  subView: 'attendance' | 'working-hours' | 'shifts';
+  subView: 'working-hours' | 'shifts';
   onChanged?: () => void;
 }
 
