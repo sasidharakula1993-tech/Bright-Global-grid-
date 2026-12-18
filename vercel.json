@@ -5,7 +5,8 @@
   "outputDirectory": "dist",
   "functions": {
     "api/index.mjs": {
-      "includeFiles": "node_modules/.prisma/client/**"
+      "includeFiles": "node_modules/.prisma/client/**",
+      "regions": ["dub1"]
     }
   },
   "rewrites": [

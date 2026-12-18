@@ -32,7 +32,7 @@ export interface ApiRequestOptions extends RequestInit {
 }
 
 export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { timeoutMs = 20000, skipAuthExpiredEvent = false, signal: callerSignal, headers, ...rest } = options;
+  const { timeoutMs = 35000, skipAuthExpiredEvent = false, signal: callerSignal, headers, ...rest } = options;
 
   const controller = new AbortController();
   let timedOut = false;
