@@ -42,6 +42,8 @@ export const TasksProjectsModule: React.FC<TasksProjectsModuleProps> = ({ subVie
   }>({ projects: [], milestones: [], members: [], discussions: [] });
   const [reports, setReports] = useState<any[]>([]);
   const [selectedTaskId, setSelectedTaskId] = useState<number | null>(null);
+  const [progressDraft, setProgressDraft] = useState<number | null>(null);
+  const [submitting, setSubmitting] = useState(false);
   const [noteText, setNoteText] = useState('');
   const [deliverableName, setDeliverableName] = useState('');
   const [extDate, setExtDate] = useState('');
@@ -89,18 +91,26 @@ export const TasksProjectsModule: React.FC<TasksProjectsModuleProps> = ({ subVie
 
   const performTaskAction = async (taskId: number, payload: Record<string, unknown>, successMsg: string) => {
     setFeedback(null);
+    setSubmitting(true);
     try {
       await employeeApi.updateTask(taskId, payload);
       setFeedback({ type: 'ok', text: successMsg });
+      setProgressDraft(null);
       await loadData();
       onChanged?.();
     } catch (err) {
       setFeedback({ type: 'err', text: (err as Error).message });
+    } finally {
+      setSubmitting(false);
     }
   };
 
   const selectedTask = tasksData.tasks.find((t) => t.id === selectedTaskId) ?? tasksData.tasks[0];
   const selectedComments = tasksData.comments.filter((c) => c.task_id === selectedTask?.id);
+
+  useEffect(() => {
+    setProgressDraft(null);
+  }, [selectedTask?.id, selectedTask?.progress_percent]);
 
   if (subView === 'projects') {
     return (
@@ -399,6 +409,7 @@ export const TasksProjectsModule: React.FC<TasksProjectsModuleProps> = ({ subVie
               <button
                 type="button"
                 className="bgg-btn-outline"
+                disabled={submitting}
                 onClick={() => performTaskAction(selectedTask.id, { action: 'accept' }, 'Task accepted.')}
               >
                 Accept Task
@@ -406,6 +417,7 @@ export const TasksProjectsModule: React.FC<TasksProjectsModuleProps> = ({ subVie
               <button
                 type="button"
                 className="bgg-btn-outline"
+                disabled={submitting}
                 onClick={() => performTaskAction(selectedTask.id, { action: 'start' }, 'Task marked In Progress.')}
               >
                 Start Task
@@ -413,6 +425,7 @@ export const TasksProjectsModule: React.FC<TasksProjectsModuleProps> = ({ subVie
               <button
                 type="button"
                 className="bgg-btn-primary"
+                disabled={submitting}
                 onClick={() =>
                   performTaskAction(selectedTask.id, { action: 'submit_review' }, 'Submitted for manager review.')
                 }
@@ -422,20 +435,51 @@ export const TasksProjectsModule: React.FC<TasksProjectsModuleProps> = ({ subVie
             </div>
 
             <label className="bgg-label">
-              Progress ({selectedTask.progress_percent}%)
+              Progress ({progressDraft ?? selectedTask.progress_percent}%)
               <input
                 type="range"
                 min={0}
                 max={100}
                 step={5}
-                value={selectedTask.progress_percent}
-                onChange={(e) =>
-                  performTaskAction(
-                    selectedTask.id,
-                    { action: 'update_progress', progressPercent: Number(e.target.value) },
-                    'Task progress updated.',
-                  )
-                }
+                disabled={submitting}
+                value={progressDraft ?? selectedTask.progress_percent}
+                onChange={(e) => setProgressDraft(Number(e.target.value))}
+                onMouseUp={() => {
+                  if (progressDraft !== null && progressDraft !== selectedTask.progress_percent) {
+                    void performTaskAction(
+                      selectedTask.id,
+                      { action: 'update_progress', progressPercent: progressDraft },
+                      'Task progress updated.',
+                    );
+                  }
+                }}
+                onTouchEnd={() => {
+                  if (progressDraft !== null && progressDraft !== selectedTask.progress_percent) {
+                    void performTaskAction(
+                      selectedTask.id,
+                      { action: 'update_progress', progressPercent: progressDraft },
+                      'Task progress updated.',
+                    );
+                  }
+                }}
+                onKeyUp={(e) => {
+                  if (
+                    (e.key === 'ArrowLeft' ||
+                      e.key === 'ArrowRight' ||
+                      e.key === 'ArrowUp' ||
+                      e.key === 'ArrowDown' ||
+                      e.key === 'Home' ||
+                      e.key === 'End') &&
+                    progressDraft !== null &&
+                    progressDraft !== selectedTask.progress_percent
+                  ) {
+                    void performTaskAction(
+                      selectedTask.id,
+                      { action: 'update_progress', progressPercent: progressDraft },
+                      'Task progress updated.',
+                    );
+                  }
+                }}
               />
             </label>
 
