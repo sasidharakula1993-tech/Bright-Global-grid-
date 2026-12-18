@@ -1178,3 +1178,230 @@
     height: 92px;
   }
 }
+
+/* ============================================================================
+   ONE-CLICK WORKING HOURS TIMER WIDGET
+   ============================================================================ */
+.bgg-emp-portal .bgg-emp-work-timer {
+  background: var(--emp-surface);
+  border: 1px solid var(--emp-grey);
+  border-radius: var(--emp-radius-card);
+  padding: 18px 20px;
+  box-shadow: var(--emp-shadow-md);
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bgg-emp-portal .bgg-emp-work-timer.is-running {
+  border-color: var(--emp-accent-border);
+  box-shadow: 0 8px 24px rgba(37, 99, 255, 0.1), 0 1px 3px rgba(17, 24, 39, 0.04);
+}
+
+.bgg-emp-portal .bgg-emp-timer-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  flex-wrap: wrap;
+}
+
+.bgg-emp-portal .bgg-emp-timer-eyebrow {
+  display: block;
+  font-size: 0.68rem;
+  font-weight: 700;
+  letter-spacing: 0.06em;
+  color: var(--emp-muted);
+  text-transform: uppercase;
+  margin-bottom: 2px;
+}
+
+.bgg-emp-portal .bgg-emp-timer-title {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: var(--emp-text);
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+}
+
+.bgg-emp-portal .bgg-emp-timer-title svg {
+  color: var(--emp-accent);
+}
+
+.bgg-emp-portal .bgg-emp-timer-pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 11px;
+  border-radius: 999px;
+  font-size: 0.72rem;
+  font-weight: 700;
+  letter-spacing: 0.04em;
+  background: var(--emp-bg);
+  color: var(--emp-muted);
+  border: 1px solid var(--emp-grey);
+}
+
+.bgg-emp-portal .bgg-emp-timer-pill.is-active {
+  background: var(--emp-accent-soft);
+  color: var(--emp-accent);
+  border-color: var(--emp-accent-border);
+}
+
+.bgg-emp-portal .bgg-emp-timer-pill.is-done {
+  background: #ECFDF5;
+  color: #059669;
+  border-color: #A7F3D0;
+}
+
+.bgg-emp-portal .bgg-emp-timer-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: var(--emp-accent);
+  box-shadow: 0 0 0 3px rgba(37, 99, 255, 0.2);
+}
+
+.bgg-emp-portal .bgg-emp-timer-body {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+
+.bgg-emp-portal .bgg-emp-timer-clock {
+  font-size: 2.15rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  font-variant-numeric: tabular-nums;
+  color: var(--emp-text);
+  line-height: 1.05;
+}
+
+.bgg-emp-portal .bgg-emp-timer-meta-note {
+  margin-top: 4px;
+  font-size: 0.78rem;
+  color: var(--emp-muted);
+}
+
+.bgg-emp-portal .bgg-emp-timer-btn {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-width: 146px;
+  padding: 11px 20px;
+  border-radius: 11px;
+  border: none;
+  font-size: 0.9rem;
+  font-weight: 700;
+  cursor: pointer;
+  transition: transform 0.12s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.bgg-emp-portal .bgg-emp-timer-btn:disabled {
+  opacity: 0.65;
+  cursor: not-allowed;
+}
+
+.bgg-emp-portal .bgg-emp-timer-btn.is-start {
+  background: var(--emp-accent);
+  color: #FFFFFF;
+  box-shadow: 0 4px 12px rgba(37, 99, 255, 0.28);
+}
+
+.bgg-emp-portal .bgg-emp-timer-btn.is-start:hover:not(:disabled) {
+  background: var(--emp-accent-hover);
+  transform: translateY(-1px);
+}
+
+.bgg-emp-portal .bgg-emp-timer-btn.is-end {
+  background: #111827;
+  color: #FFFFFF;
+  box-shadow: 0 4px 12px rgba(17, 24, 39, 0.2);
+}
+
+.bgg-emp-portal .bgg-emp-timer-btn.is-end:hover:not(:disabled) {
+  background: #DC2626;
+  transform: translateY(-1px);
+}
+
+.bgg-emp-portal .bgg-emp-timer-done-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  padding: 10px 16px;
+  border-radius: 11px;
+  background: #ECFDF5;
+  color: #059669;
+  border: 1px solid #A7F3D0;
+  font-size: 0.86rem;
+  font-weight: 700;
+}
+
+.bgg-emp-portal .bgg-emp-timer-stats {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 10px;
+  padding-top: 12px;
+  border-top: 1px solid var(--emp-bg);
+}
+
+.bgg-emp-portal .bgg-emp-timer-stat {
+  background: var(--emp-grey-subtle);
+  border: 1px solid var(--emp-grey);
+  border-radius: 10px;
+  padding: 10px 12px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bgg-emp-portal .bgg-emp-timer-stat-label {
+  font-size: 0.72rem;
+  color: var(--emp-muted);
+  font-weight: 500;
+}
+
+.bgg-emp-portal .bgg-emp-timer-stat-val {
+  font-size: 0.92rem;
+  font-weight: 700;
+  color: var(--emp-text);
+  font-variant-numeric: tabular-nums;
+}
+
+.bgg-emp-portal .bgg-emp-timer-stat-val.is-accent {
+  color: var(--emp-accent);
+}
+
+.bgg-emp-portal .bgg-emp-timer-feedback {
+  padding: 8px 12px;
+  border-radius: 9px;
+  font-size: 0.82rem;
+  font-weight: 500;
+}
+
+.bgg-emp-portal .bgg-emp-timer-feedback.is-error {
+  background: #FEF2F2;
+  color: #B91C1C;
+  border: 1px solid #FECACA;
+}
+
+.bgg-emp-portal .bgg-emp-timer-feedback.is-ok {
+  background: #ECFDF5;
+  color: #065F46;
+  border: 1px solid #A7F3D0;
+}
+
+@media (max-width: 640px) {
+  .bgg-emp-portal .bgg-emp-timer-stats {
+    grid-template-columns: 1fr;
+  }
+
+  .bgg-emp-portal .bgg-emp-timer-btn {
+    width: 100%;
+  }
+}

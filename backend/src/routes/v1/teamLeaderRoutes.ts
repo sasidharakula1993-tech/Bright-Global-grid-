@@ -11,6 +11,8 @@ import {
   NotificationIdParamSchema,
   PaginationQuerySchema,
   SearchQuerySchema,
+  serializeAttendanceCorrection,
+  serializeAttendanceRecord,
   serializeEmployeeSelfProfile,
   serializeNotification,
   toIsoDate,
@@ -344,13 +346,43 @@ export function createTeamLeaderRouter(
   router.get('/attendance', requirePermission('attendance.read'), async (req, res, next) => {
     try {
       const scope = await getAuthorizedTeamScope(prisma, requireEmployeeId(req));
+      const view = typeof req.query.view === 'string' ? req.query.view : 'all';
+      const today = new Date().toISOString().slice(0, 10);
+
+      let dateWhere: Record<string, unknown> = {};
+      if (view === 'daily') dateWhere = { attendanceDate: today };
+      else if (view === 'weekly') {
+        const d = new Date();
+        d.setDate(d.getDate() - 7);
+        dateWhere = { attendanceDate: { gte: d.toISOString().slice(0, 10) } };
+      } else if (view === 'monthly') {
+        dateWhere = { attendanceDate: { startsWith: today.slice(0, 7) } };
+      }
+
       const [records, corrections] = scope.memberEmployeeIds.length > 0
         ? await Promise.all([
-            prisma.attendanceRecord.findMany({ where: { employeeId: { in: scope.memberEmployeeIds } }, include: { employee: { select: { fullName: true, employeeCode: true } } }, orderBy: { attendanceDate: 'desc' }, take: 90 }),
-            prisma.attendanceCorrection.findMany({ where: { employeeId: { in: scope.memberEmployeeIds } }, include: { employee: { select: { fullName: true } } }, orderBy: { createdAt: 'desc' }, take: 40 }),
+            prisma.attendanceRecord.findMany({
+              where: { employeeId: { in: scope.memberEmployeeIds }, ...dateWhere },
+              include: { employee: { select: { fullName: true, employeeCode: true } } },
+              orderBy: { attendanceDate: 'desc' },
+              take: 120,
+            }),
+            prisma.attendanceCorrection.findMany({
+              where: { employeeId: { in: scope.memberEmployeeIds } },
+              include: {
+                employee: { select: { fullName: true, employeeCode: true } },
+                attendance: { select: { reportedLoginTime: true, reportedLogoutTime: true } },
+              },
+              orderBy: { createdAt: 'desc' },
+              take: 40,
+            }),
           ])
         : [[], []];
-      res.json({ records, corrections, canApproveCorrections: scope.canApproveAttendanceCorrections });
+      res.json({
+        records: records.map((r) => serializeAttendanceRecord(r, today)),
+        corrections: corrections.map((c) => serializeAttendanceCorrection(c)),
+        canApproveCorrections: scope.canApproveAttendanceCorrections,
+      });
     } catch (err) {
       next(err);
     }

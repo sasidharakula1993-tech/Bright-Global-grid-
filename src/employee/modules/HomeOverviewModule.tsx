@@ -10,6 +10,7 @@ import {
 } from 'lucide-react';
 import { AttendanceOverviewChart, TaskCompletionDonut } from '../components/EnterpriseCharts';
 import { EmptyState } from '../components/EmptyState';
+import { WorkTimerWidget } from '../components/WorkTimerWidget';
 import { MyWorkSection } from '../dashboard/MyWorkSection';
 import { OperationalMetricsRow, OverviewCards } from '../dashboard/OverviewCards';
 import { QuickActions } from '../dashboard/QuickActions';
@@ -127,6 +128,11 @@ export const HomeOverviewModule: React.FC<HomeOverviewModuleProps> = ({
       {/* Main Content Workspace */}
       <div className="bgg-emp-inner">
         <div className="bgg-module-stack">
+          <WorkTimerWidget
+            initialSession={data.workSession ?? null}
+            onSessionUpdated={() => onRefresh()}
+          />
+
           {showCustomize && (
             <section className="bgg-card bgg-customize-drawer">
               <div className="bgg-card-header">

@@ -185,10 +185,16 @@ export const MgrAttendanceLeaveModule: React.FC<MgrAttendanceLeaveModuleProps> =
                 <tr key={r.id}>
                   <td><strong>{r.employee_name}</strong><div className="bgg-table-sub">{r.team_name ?? 'Department'}</div></td>
                   <td>{r.attendance_date}</td>
-                  <td>{r.reported_login_time} &rarr; {r.reported_logout_time ?? 'Pending'} ({r.login_location})</td>
+                  <td>
+                    {r.reported_login_time} &rarr;{' '}
+                    {r.reported_logout_time ?? (r.missing_checkout ? 'Missing Checkout' : 'Active')} ({r.login_location})
+                  </td>
                   <td className="bgg-mono-small">{String(r.login_server_submitted_at).slice(0, 19).replace('T', ' ')} UTC</td>
                   <td>{Math.floor(Number(r.total_work_minutes) / 60)}h {Number(r.total_work_minutes) % 60}m (OT: {r.overtime_minutes}m)</td>
-                  <td><span className="bgg-badge">{r.status}</span></td>
+                  <td>
+                    <span className="bgg-badge">{r.status}</span>
+                    {Boolean(r.missing_checkout) && <span className="bgg-badge bgg-badge-high">Missing Checkout</span>}
+                  </td>
                 </tr>
               ))}
             </tbody>

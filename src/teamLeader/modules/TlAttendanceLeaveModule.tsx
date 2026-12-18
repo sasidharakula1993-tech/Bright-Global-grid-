@@ -59,7 +59,8 @@ export const TlAttendanceLeaveModule: React.FC<TlAttendanceLeaveModuleProps> = (
       (statusFilter === 'Late' && Boolean(r.is_late)) ||
       (statusFilter === 'Early' && Boolean(r.is_early_departure)) ||
       (statusFilter === 'Half-Day' && Boolean(r.is_half_day)) ||
-      (statusFilter === 'WFH' && (r.login_location === 'Remote' || r.login_location === 'Hybrid'));
+      (statusFilter === 'WFH' && (r.login_location === 'Remote' || r.login_location === 'Hybrid')) ||
+      (statusFilter === 'MissingCheckout' && Boolean(r.missing_checkout));
     return matchName && matchStatus;
   });
 
@@ -264,6 +265,7 @@ export const TlAttendanceLeaveModule: React.FC<TlAttendanceLeaveModuleProps> = (
             <option value="Early">Early Departures</option>
             <option value="Half-Day">Half-Day</option>
             <option value="WFH">Remote / Hybrid</option>
+            <option value="MissingCheckout">Missing Checkout</option>
           </select>
           <input
             type="search"
@@ -301,11 +303,16 @@ export const TlAttendanceLeaveModule: React.FC<TlAttendanceLeaveModuleProps> = (
                   <td><strong>{r.employee_name}</strong><div className="bgg-table-sub">{r.employee_code}</div></td>
                   <td>{r.attendance_date}</td>
                   <td>{r.reported_login_time} ({r.login_location})</td>
-                  <td>{r.reported_logout_time ?? 'Pending'}</td>
+                  <td>
+                    {r.reported_logout_time ?? (r.missing_checkout ? 'Missing Checkout' : 'Active Now')}
+                  </td>
                   <td>{formatMins(Number(r.total_work_minutes))}</td>
                   <td>
                     <span className="bgg-badge">{r.status}</span>
                     {Boolean(r.is_late) && <span className="bgg-badge bgg-badge-high">Late</span>}
+                    {Boolean(r.missing_checkout) && (
+                      <span className="bgg-badge bgg-badge-high">Missing Checkout</span>
+                    )}
                   </td>
                   <td className="bgg-mono-small">{String(r.login_server_submitted_at).slice(0, 19).replace('T', ' ')} UTC</td>
                 </tr>

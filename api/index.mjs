@@ -302,6 +302,141 @@ function serializeEmployeeSelfProfile(e) {
     privacy_show_email: e.privacyShowEmail ? 1 : 0
   };
 }
+function toUtcIsoString(value) {
+  if (!value) return null;
+  if (value instanceof Date) return value.toISOString();
+  return String(value);
+}
+function buildWorkSessionState(record, now = /* @__PURE__ */ new Date(), fallbackDate) {
+  const today = fallbackDate ?? now.toISOString().slice(0, 10);
+  if (!record) {
+    return {
+      status: "IDLE",
+      active: false,
+      attendanceId: null,
+      attendanceDate: today,
+      startedAt: null,
+      endedAt: null,
+      breakMinutes: 0,
+      workedSeconds: 0,
+      totalWorkMinutes: 0,
+      workLocation: null
+    };
+  }
+  const startMs = new Date(record.loginServerSubmittedAt).getTime();
+  const startedAtIso = Number.isFinite(startMs) ? new Date(startMs).toISOString() : null;
+  const breakMinutes = Number(record.totalBreakMinutes ?? 0);
+  const isClosed = Boolean(record.reportedLogoutTime || record.logoutServerSubmittedAt);
+  if (!isClosed && Number.isFinite(startMs)) {
+    const grossSeconds = Math.max(0, Math.floor((now.getTime() - startMs) / 1e3));
+    const workedSeconds2 = Math.max(0, grossSeconds - breakMinutes * 60);
+    return {
+      status: "ACTIVE",
+      active: true,
+      attendanceId: record.id,
+      attendanceDate: record.attendanceDate,
+      startedAt: startedAtIso,
+      endedAt: null,
+      breakMinutes,
+      workedSeconds: workedSeconds2,
+      totalWorkMinutes: Math.floor(workedSeconds2 / 60),
+      workLocation: record.loginLocation
+    };
+  }
+  const endedAtIso = toUtcIsoString(record.logoutServerSubmittedAt);
+  const endMs = endedAtIso ? new Date(endedAtIso).getTime() : NaN;
+  const isOneClick = record.loginRemarks.includes("One-click Start Work") || Boolean(record.logoutRemarks?.includes("One-click End Work"));
+  const workedSeconds = isOneClick && Number.isFinite(startMs) && Number.isFinite(endMs) ? Math.max(0, Math.floor((endMs - startMs) / 1e3) - breakMinutes * 60) : Math.max(0, Number(record.totalWorkMinutes ?? 0) * 60);
+  return {
+    status: "COMPLETED",
+    active: false,
+    attendanceId: record.id,
+    attendanceDate: record.attendanceDate,
+    startedAt: startedAtIso,
+    endedAt: endedAtIso,
+    breakMinutes,
+    workedSeconds,
+    totalWorkMinutes: Number(record.totalWorkMinutes ?? 0),
+    workLocation: record.loginLocation
+  };
+}
+function serializeAttendanceRecord(r, todayIso = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10)) {
+  const loginIso = toUtcIsoString(r.loginServerSubmittedAt) ?? "";
+  const logoutIso = toUtcIsoString(r.logoutServerSubmittedAt);
+  const isClosed = Boolean(r.reportedLogoutTime || logoutIso);
+  const missingCheckout = !isClosed && r.attendanceDate < todayIso;
+  const activeSession = !isClosed && r.attendanceDate === todayIso;
+  return {
+    ...r,
+    attendance_date: r.attendanceDate,
+    reported_login_time: r.reportedLoginTime,
+    login_location: r.loginLocation,
+    login_remarks: r.loginRemarks,
+    login_server_submitted_at: loginIso,
+    reported_logout_time: r.reportedLogoutTime,
+    eod_work_summary: r.eodWorkSummary,
+    logout_remarks: r.logoutRemarks,
+    logout_server_submitted_at: logoutIso,
+    total_work_minutes: r.totalWorkMinutes,
+    total_break_minutes: r.totalBreakMinutes,
+    is_late: r.isLate ? 1 : 0,
+    is_early_departure: r.isEarlyDeparture ? 1 : 0,
+    is_half_day: r.isHalfDay ? 1 : 0,
+    overtime_minutes: r.overtimeMinutes,
+    is_holiday_work: r.isHolidayWork ? 1 : 0,
+    startedAt: loginIso,
+    endedAt: logoutIso,
+    activeSession,
+    missingCheckout,
+    missing_checkout: missingCheckout,
+    ...r.employee ? {
+      employee_name: r.employee.fullName,
+      employee_code: r.employee.employeeCode,
+      ...r.employee.department ? { department_name: r.employee.department.name } : {}
+    } : {}
+  };
+}
+function serializeAttendanceBreak(b) {
+  const startIso = toUtcIsoString(b.breakStart) ?? "";
+  const endIso = toUtcIsoString(b.breakEnd);
+  return {
+    ...b,
+    attendance_id: b.attendanceId,
+    employee_id: b.employeeId,
+    break_start: startIso.slice(11, 16) || startIso,
+    break_end: endIso ? endIso.slice(11, 16) || endIso : null,
+    duration_minutes: b.durationMinutes,
+    break_type: b.breakType
+  };
+}
+function serializeAttendanceCorrection(c) {
+  return {
+    ...c,
+    attendance_id: c.attendanceId,
+    employee_id: c.employeeId,
+    attendance_date: c.attendanceDate,
+    requested_login_time: c.requestedLoginTime,
+    requested_logout_time: c.requestedLogoutTime,
+    approver_name: c.approverName,
+    reviewed_at: toUtcIsoString(c.reviewedAt),
+    created_at: toUtcIsoString(c.createdAt),
+    ...c.employee ? {
+      employee_name: c.employee.fullName,
+      ...c.employee.employeeCode ? { employee_code: c.employee.employeeCode } : {}
+    } : {},
+    ...c.attendance ? {
+      original_login_time: c.attendance.reportedLoginTime,
+      original_logout_time: c.attendance.reportedLogoutTime
+    } : {}
+  };
+}
+function serializeAttendanceAuditLog(a) {
+  return {
+    ...a,
+    attendance_id: a.attendanceId,
+    created_at: toUtcIsoString(a.createdAt)
+  };
+}
 
 // backend/src/utils/errors.ts
 var AppError = class extends Error {
@@ -3230,6 +3365,14 @@ var ShiftRequestSchema = z7.object({
   effectiveDate: z7.string().regex(/^\d{4}-\d{2}-\d{2}$/),
   reason: z7.string().trim().min(2).max(500)
 });
+var StartWorkSchema = z7.object({
+  workLocation: z7.enum(["Office", "Remote", "Hybrid", "Other"]).optional(),
+  remarks: z7.string().trim().max(500).optional().default("")
+}).optional().default({});
+var EndWorkSchema = z7.object({
+  eodSummary: z7.string().trim().max(2e3).optional().default(""),
+  remarks: z7.string().trim().max(500).optional().default("")
+}).optional().default({});
 function createEmployeeAttendanceRouter(prisma, authMiddleware) {
   const router = Router5();
   const { requirePermission } = authMiddleware;
@@ -3247,7 +3390,7 @@ function createEmployeeAttendanceRouter(prisma, authMiddleware) {
       } else if (view === "monthly") {
         dateWhere = { attendanceDate: { startsWith: today.slice(0, 7) } };
       }
-      const [total, records, breaks, corrections, auditLogs, activeShift] = await Promise.all([
+      const [total, records, breaks, corrections, auditLogs, activeShift, todayRecord] = await Promise.all([
         prisma.attendanceRecord.count({ where: { employeeId: empId, ...dateWhere } }),
         prisma.attendanceRecord.findMany({
           where: { employeeId: empId, ...dateWhere },
@@ -3258,15 +3401,25 @@ function createEmployeeAttendanceRouter(prisma, authMiddleware) {
         prisma.attendanceBreak.findMany({ where: { employeeId: empId }, orderBy: { serverCreatedAt: "desc" }, take: 40 }),
         prisma.attendanceCorrection.findMany({ where: { employeeId: empId }, orderBy: { createdAt: "desc" }, take: 30 }),
         prisma.attendanceAuditLog.findMany({ where: { employeeId: empId }, orderBy: { createdAt: "desc" }, take: 40 }),
-        prisma.employeeShift.findFirst({ where: { employeeId: empId, isActive: true }, include: { shift: true }, orderBy: { effectiveFrom: "desc" } })
+        prisma.employeeShift.findFirst({ where: { employeeId: empId, isActive: true }, include: { shift: true }, orderBy: { effectiveFrom: "desc" } }),
+        prisma.attendanceRecord.findUnique({ where: { employeeId_attendanceDate: { employeeId: empId, attendanceDate: today } } })
       ]);
-      const missingLogoutDates = records.filter((r) => !r.reportedLogoutTime && r.attendanceDate < today).map((r) => r.attendanceDate);
+      const serializedRecords = records.map((r) => serializeAttendanceRecord(r, today));
+      const missingLogoutDates = serializedRecords.filter((r) => r.missingCheckout).map((r) => r.attendanceDate);
       res.json({
-        records,
-        breaks,
-        corrections,
-        auditLogs,
-        activeShift: activeShift ? { ...activeShift.shift, effective_from: activeShift.effectiveFrom } : null,
+        records: serializedRecords,
+        breaks: breaks.map(serializeAttendanceBreak),
+        corrections: corrections.map((c) => serializeAttendanceCorrection(c)),
+        auditLogs: auditLogs.map(serializeAttendanceAuditLog),
+        activeShift: activeShift ? {
+          ...activeShift.shift,
+          start_time: activeShift.shift.startTime,
+          end_time: activeShift.shift.endTime,
+          grace_minutes: activeShift.shift.graceMinutes,
+          is_night_shift: activeShift.shift.isNightShift ? 1 : 0,
+          effective_from: activeShift.effectiveFrom
+        } : null,
+        workSession: buildWorkSessionState(todayRecord, /* @__PURE__ */ new Date(), today),
         missingLogoutDates,
         pagination: buildPaginationMeta(total, page, limit)
       });
@@ -3340,7 +3493,8 @@ function createEmployeeAttendanceRouter(prisma, authMiddleware) {
         return created;
       });
       res.status(201).json({
-        record,
+        record: serializeAttendanceRecord(record),
+        workSession: buildWorkSessionState(record),
         message: "Employee-reported login time saved with separate server submission timestamp."
       });
     } catch (err) {
@@ -3406,8 +3560,223 @@ function createEmployeeAttendanceRouter(prisma, authMiddleware) {
         return nextRow;
       });
       res.json({
-        record: updated,
+        record: serializeAttendanceRecord(updated),
+        workSession: buildWorkSessionState(updated),
         message: "Employee-reported logout time linked and daily working duration calculated."
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+  router.get("/work-session", async (req, res, next) => {
+    try {
+      const empId = requireEmployeeId(req);
+      const now = /* @__PURE__ */ new Date();
+      const today = now.toISOString().slice(0, 10);
+      const todayRecord = await prisma.attendanceRecord.findUnique({
+        where: { employeeId_attendanceDate: { employeeId: empId, attendanceDate: today } }
+      });
+      res.json({ workSession: buildWorkSessionState(todayRecord, now, today) });
+    } catch (err) {
+      next(err);
+    }
+  });
+  router.post("/start-work", requirePermission("attendance.update"), validateBody(StartWorkSchema), async (req, res, next) => {
+    try {
+      const empId = requireEmployeeId(req);
+      const { workLocation, remarks } = req.body ?? {};
+      const now = /* @__PURE__ */ new Date();
+      const today = now.toISOString().slice(0, 10);
+      const startTimeHhmm = now.toISOString().slice(11, 16);
+      const existing = await prisma.attendanceRecord.findUnique({
+        where: { employeeId_attendanceDate: { employeeId: empId, attendanceDate: today } }
+      });
+      if (existing) {
+        const isClosed = Boolean(existing.reportedLogoutTime || existing.logoutServerSubmittedAt);
+        throw new ConflictError(
+          isClosed ? `Today's work session (${today}) is already completed. Submit an attendance correction request if an adjustment is needed.` : `An active work session is already running for ${today}. End your current session before starting a new one.`
+        );
+      }
+      const [profile, activeShift, holiday] = await Promise.all([
+        prisma.employee.findUnique({ where: { id: empId }, select: { workLocation: true } }),
+        prisma.employeeShift.findFirst({ where: { employeeId: empId, isActive: true }, include: { shift: true } }),
+        prisma.calendarEvent.findFirst({
+          where: { isCompanyWide: true, eventType: "Company Holiday", startDatetime: { startsWith: today } },
+          select: { id: true }
+        })
+      ]);
+      const resolvedLocation = workLocation ?? profile?.workLocation ?? "Office";
+      const resolvedRemarks = remarks ? `One-click Start Work \u2014 ${remarks}` : "One-click Start Work";
+      const shiftStartMins = parseTimeToMinutes(activeShift?.shift.startTime ?? "09:00") ?? 540;
+      const grace = activeShift?.shift.graceMinutes ?? 15;
+      const loginMins = now.getUTCHours() * 60 + now.getUTCMinutes();
+      const isLate = loginMins > shiftStartMins + grace;
+      const created = await prisma.$transaction(async (tx) => {
+        const row = await tx.attendanceRecord.create({
+          data: {
+            employeeId: empId,
+            attendanceDate: today,
+            reportedLoginTime: startTimeHhmm,
+            loginLocation: resolvedLocation,
+            loginRemarks: resolvedRemarks,
+            loginServerSubmittedAt: now,
+            status: "Work In Progress",
+            isLate,
+            isHolidayWork: Boolean(holiday)
+          }
+        });
+        await tx.attendanceAuditLog.create({
+          data: {
+            attendanceId: row.id,
+            employeeId: empId,
+            action: "ONE_CLICK_START_WORK",
+            previousDataJson: {},
+            newDataJson: {
+              attendanceDate: today,
+              startedAt: now.toISOString(),
+              workLocation: resolvedLocation,
+              isLate
+            },
+            actorUserId: req.userAuth.userId
+          }
+        });
+        await writeAuditLog(tx, {
+          userId: req.userAuth.userId,
+          employeeId: empId,
+          action: "ATTENDANCE_START_WORK",
+          entityType: "attendance",
+          entityId: row.id,
+          details: { attendanceDate: today, startedAt: now.toISOString(), workLocation: resolvedLocation },
+          ipAddress: req.ip
+        });
+        return row;
+      });
+      res.status(201).json({
+        record: serializeAttendanceRecord(created, today),
+        workSession: buildWorkSessionState(created, now, today),
+        message: "Work session started. Working hours timer is running."
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+  router.post("/end-work", requirePermission("attendance.update"), validateBody(EndWorkSchema), async (req, res, next) => {
+    try {
+      const empId = requireEmployeeId(req);
+      const { eodSummary, remarks } = req.body ?? {};
+      const now = /* @__PURE__ */ new Date();
+      const today = now.toISOString().slice(0, 10);
+      const endTimeHhmm = now.toISOString().slice(11, 16);
+      const todayRecord = await prisma.attendanceRecord.findUnique({
+        where: { employeeId_attendanceDate: { employeeId: empId, attendanceDate: today } }
+      });
+      let openRecord = todayRecord && !todayRecord.reportedLogoutTime && !todayRecord.logoutServerSubmittedAt ? todayRecord : null;
+      if (!openRecord && !todayRecord) {
+        const cutoffMs = now.getTime() - 20 * 60 * 60 * 1e3;
+        const recentOpen = await prisma.attendanceRecord.findFirst({
+          where: {
+            employeeId: empId,
+            reportedLogoutTime: null,
+            logoutServerSubmittedAt: null
+          },
+          orderBy: { loginServerSubmittedAt: "desc" }
+        });
+        if (recentOpen && recentOpen.loginServerSubmittedAt.getTime() >= cutoffMs) {
+          openRecord = recentOpen;
+        }
+      }
+      if (!openRecord) {
+        if (todayRecord && (todayRecord.reportedLogoutTime || todayRecord.logoutServerSubmittedAt)) {
+          throw new ConflictError(`Work session for ${today} has already been completed.`);
+        }
+        throw new NotFoundError("No active work session found. Click Start Work to begin tracking.");
+      }
+      const [activeShift, breaksForRecord] = await Promise.all([
+        prisma.employeeShift.findFirst({ where: { employeeId: empId, isActive: true }, include: { shift: true } }),
+        prisma.attendanceBreak.findMany({ where: { attendanceId: openRecord.id, employeeId: empId } })
+      ]);
+      let breakMinutes = 0;
+      const openBreakIds = [];
+      for (const b of breaksForRecord) {
+        if (b.breakEnd) {
+          breakMinutes += Number(b.durationMinutes ?? 0);
+        } else {
+          const extraMins = Math.max(0, Math.floor((now.getTime() - b.breakStart.getTime()) / 6e4));
+          breakMinutes += extraMins;
+          openBreakIds.push({ id: b.id, extraMins });
+        }
+      }
+      if (breaksForRecord.length === 0) {
+        breakMinutes = Number(openRecord.totalBreakMinutes ?? 0);
+      }
+      const grossSeconds = Math.max(0, Math.floor((now.getTime() - openRecord.loginServerSubmittedAt.getTime()) / 1e3));
+      const workedSeconds = Math.max(0, grossSeconds - breakMinutes * 60);
+      const netWorkMinutes = Math.floor(workedSeconds / 60);
+      const isNightShift = Boolean(activeShift?.shift.isNightShift);
+      const shiftEndMins = parseTimeToMinutes(activeShift?.shift.endTime ?? "18:00") ?? 1080;
+      const logoutMins = now.getUTCHours() * 60 + now.getUTCMinutes();
+      const isEarlyDeparture = !isNightShift && netWorkMinutes >= 60 && logoutMins < shiftEndMins - 15;
+      const isHalfDay = netWorkMinutes < 270;
+      const overtimeMinutes = Math.max(0, netWorkMinutes - 480);
+      const finalStatus = isHalfDay ? "Half-Day (Completed)" : "Completed";
+      const resolvedRemarks = remarks ? `One-click End Work \u2014 ${remarks}` : "One-click End Work";
+      const resolvedEodSummary = eodSummary || openRecord.eodWorkSummary || "Completed work session";
+      const updated = await prisma.$transaction(async (tx) => {
+        for (const ob of openBreakIds) {
+          await tx.attendanceBreak.update({
+            where: { id: ob.id },
+            data: { breakEnd: now, durationMinutes: ob.extraMins }
+          });
+        }
+        const nextRow = await tx.attendanceRecord.update({
+          where: { id: openRecord.id },
+          data: {
+            reportedLogoutTime: endTimeHhmm,
+            eodWorkSummary: resolvedEodSummary,
+            logoutRemarks: resolvedRemarks,
+            logoutServerSubmittedAt: now,
+            totalWorkMinutes: netWorkMinutes,
+            totalBreakMinutes: breakMinutes,
+            status: finalStatus,
+            isEarlyDeparture,
+            isHalfDay,
+            overtimeMinutes
+          }
+        });
+        await tx.attendanceAuditLog.create({
+          data: {
+            attendanceId: openRecord.id,
+            employeeId: empId,
+            action: "ONE_CLICK_END_WORK",
+            previousDataJson: {
+              startedAt: openRecord.loginServerSubmittedAt.toISOString(),
+              status: openRecord.status
+            },
+            newDataJson: {
+              endedAt: now.toISOString(),
+              workedSeconds,
+              totalWorkMinutes: netWorkMinutes,
+              status: finalStatus
+            },
+            actorUserId: req.userAuth.userId
+          }
+        });
+        await writeAuditLog(tx, {
+          userId: req.userAuth.userId,
+          employeeId: empId,
+          action: "ATTENDANCE_END_WORK",
+          entityType: "attendance",
+          entityId: openRecord.id,
+          details: { endedAt: now.toISOString(), workedSeconds, totalWorkMinutes: netWorkMinutes },
+          ipAddress: req.ip
+        });
+        return nextRow;
+      });
+      res.json({
+        record: serializeAttendanceRecord(updated, today),
+        workSession: { ...buildWorkSessionState(updated, now, today), workedSeconds },
+        workedSeconds,
+        message: "Work session ended and daily attendance hours saved."
       });
     } catch (err) {
       next(err);
@@ -4539,7 +4908,10 @@ function createEmployeeRouter(prisma, authMiddleware) {
         profile.workLocation
       ];
       const profileCompletion = Math.round(completionFields.filter((v) => Boolean(v && v.trim())).length / completionFields.length * 100);
-      const monthlyTotalMinutes = monthAttendance.reduce((sum, row) => sum + row.totalWorkMinutes, 0);
+      const now = /* @__PURE__ */ new Date();
+      const workSession = buildWorkSessionState(todayAttendance, now, today);
+      const monthlyTotalMinutes = monthAttendance.reduce((sum, row) => sum + row.totalWorkMinutes, 0) + (workSession.active ? workSession.totalWorkMinutes : 0);
+      const todaysAttendanceLabel = !todayAttendance ? "Not Checked In" : workSession.active ? `Checked In (${todayAttendance.reportedLoginTime})` : `Checked Out (${todayAttendance.reportedLogoutTime ?? todayAttendance.reportedLoginTime})`;
       const completedTasks = taskRows.filter((t) => t.status === "COMPLETED").length;
       const pendingTasks = taskRows.filter((t) => t.status !== "COMPLETED").length;
       const avgTaskProgress = taskRows.length > 0 ? Math.round(taskRows.reduce((s, t) => s + t.progressPercent, 0) / taskRows.length) : 0;
@@ -4553,8 +4925,8 @@ function createEmployeeRouter(prisma, authMiddleware) {
           currentDate: today
         },
         summaryCards: {
-          todaysAttendance: todayAttendance ? `Checked In (${todayAttendance.reportedLoginTime})` : "Not Checked In",
-          todaysWorkingMinutes: todayAttendance?.totalWorkMinutes ?? 0,
+          todaysAttendance: todaysAttendanceLabel,
+          todaysWorkingMinutes: workSession.active ? workSession.totalWorkMinutes : todayAttendance?.totalWorkMinutes ?? 0,
           monthlyWorkingMinutes: monthlyTotalMinutes,
           pendingTasks,
           completedTasks,
@@ -4621,6 +4993,7 @@ function createEmployeeRouter(prisma, authMiddleware) {
             created_at: a.createdAt.toISOString()
           }))
         },
+        workSession,
         preferences: {
           hiddenWidgets: Array.isArray(prefs?.hiddenWidgetsJson) ? prefs.hiddenWidgetsJson : [],
           pinnedShortcuts: Array.isArray(prefs?.pinnedShortcutsJson) ? prefs.pinnedShortcutsJson : ["attendance", "tasks", "leave", "payroll"]
@@ -6549,9 +6922,10 @@ function createHrRouter(prisma, authMiddleware, supabaseGateway) {
           include: { employee: { select: { fullName: true } } }
         })
       ]);
+      const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
       res.json({
-        records: records.map((r) => ({ ...r, employee_name: r.employee.fullName, employee_code: r.employee.employeeCode, department_name: r.employee.department.name })),
-        corrections: corrections.map((c) => ({ ...c, employee_name: c.employee.fullName, employee_code: c.employee.employeeCode, original_login_time: c.attendance?.reportedLoginTime ?? null, original_logout_time: c.attendance?.reportedLogoutTime ?? null })),
+        records: records.map((r) => serializeAttendanceRecord(r, today)),
+        corrections: corrections.map((c) => serializeAttendanceCorrection(c)),
         auditLogs: auditLogs.map((a) => ({ ...a, employee_name: a.employee.fullName }))
       });
     } catch (err) {
@@ -7825,11 +8199,29 @@ function createManagerRouter(prisma, authMiddleware) {
   router.get("/attendance", requirePermission("attendance.read"), async (req, res, next) => {
     try {
       const scope = await getAuthorizedManagerScope(prisma, requireEmployeeId(req));
+      const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
       const [records, corrections] = scope.employeeIds.length > 0 ? await Promise.all([
-        prisma.attendanceRecord.findMany({ where: { employeeId: { in: scope.employeeIds } }, include: { employee: { select: { fullName: true, employeeCode: true } } }, orderBy: { attendanceDate: "desc" }, take: 100 }),
-        prisma.attendanceCorrection.findMany({ where: { employeeId: { in: scope.employeeIds } }, include: { employee: { select: { fullName: true, employeeCode: true } } }, orderBy: { createdAt: "desc" }, take: 50 })
+        prisma.attendanceRecord.findMany({
+          where: { employeeId: { in: scope.employeeIds } },
+          include: { employee: { select: { fullName: true, employeeCode: true } } },
+          orderBy: { attendanceDate: "desc" },
+          take: 100
+        }),
+        prisma.attendanceCorrection.findMany({
+          where: { employeeId: { in: scope.employeeIds } },
+          include: {
+            employee: { select: { fullName: true, employeeCode: true } },
+            attendance: { select: { reportedLoginTime: true, reportedLogoutTime: true } }
+          },
+          orderBy: { createdAt: "desc" },
+          take: 50
+        })
       ]) : [[], []];
-      res.json({ records, corrections, canApproveCorrections: scope.permissions.canApproveAttendanceCorrections });
+      res.json({
+        records: records.map((r) => serializeAttendanceRecord(r, today)),
+        corrections: corrections.map((c) => serializeAttendanceCorrection(c)),
+        canApproveCorrections: scope.permissions.canApproveAttendanceCorrections
+      });
     } catch (err) {
       next(err);
     }
@@ -9379,11 +9771,39 @@ function createTeamLeaderRouter(prisma, authMiddleware) {
   router.get("/attendance", requirePermission("attendance.read"), async (req, res, next) => {
     try {
       const scope = await getAuthorizedTeamScope(prisma, requireEmployeeId(req));
+      const view = typeof req.query.view === "string" ? req.query.view : "all";
+      const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
+      let dateWhere = {};
+      if (view === "daily") dateWhere = { attendanceDate: today };
+      else if (view === "weekly") {
+        const d = /* @__PURE__ */ new Date();
+        d.setDate(d.getDate() - 7);
+        dateWhere = { attendanceDate: { gte: d.toISOString().slice(0, 10) } };
+      } else if (view === "monthly") {
+        dateWhere = { attendanceDate: { startsWith: today.slice(0, 7) } };
+      }
       const [records, corrections] = scope.memberEmployeeIds.length > 0 ? await Promise.all([
-        prisma.attendanceRecord.findMany({ where: { employeeId: { in: scope.memberEmployeeIds } }, include: { employee: { select: { fullName: true, employeeCode: true } } }, orderBy: { attendanceDate: "desc" }, take: 90 }),
-        prisma.attendanceCorrection.findMany({ where: { employeeId: { in: scope.memberEmployeeIds } }, include: { employee: { select: { fullName: true } } }, orderBy: { createdAt: "desc" }, take: 40 })
+        prisma.attendanceRecord.findMany({
+          where: { employeeId: { in: scope.memberEmployeeIds }, ...dateWhere },
+          include: { employee: { select: { fullName: true, employeeCode: true } } },
+          orderBy: { attendanceDate: "desc" },
+          take: 120
+        }),
+        prisma.attendanceCorrection.findMany({
+          where: { employeeId: { in: scope.memberEmployeeIds } },
+          include: {
+            employee: { select: { fullName: true, employeeCode: true } },
+            attendance: { select: { reportedLoginTime: true, reportedLogoutTime: true } }
+          },
+          orderBy: { createdAt: "desc" },
+          take: 40
+        })
       ]) : [[], []];
-      res.json({ records, corrections, canApproveCorrections: scope.canApproveAttendanceCorrections });
+      res.json({
+        records: records.map((r) => serializeAttendanceRecord(r, today)),
+        corrections: corrections.map((c) => serializeAttendanceCorrection(c)),
+        canApproveCorrections: scope.canApproveAttendanceCorrections
+      });
     } catch (err) {
       next(err);
     }

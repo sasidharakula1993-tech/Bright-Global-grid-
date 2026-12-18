@@ -7,6 +7,7 @@ import { writeAuditLog } from '../../services/auditService.js';
 import { requireEmployeeId } from '../../services/scopeService.js';
 import {
   buildPaginationMeta,
+  buildWorkSessionState,
   fromPrismaEnum,
   NotificationIdParamSchema,
   PaginationQuerySchema,
@@ -138,7 +139,16 @@ export function createEmployeeRouter(
       ];
       const profileCompletion = Math.round((completionFields.filter((v) => Boolean(v && v.trim())).length / completionFields.length) * 100);
 
-      const monthlyTotalMinutes = monthAttendance.reduce((sum, row) => sum + row.totalWorkMinutes, 0);
+      const now = new Date();
+      const workSession = buildWorkSessionState(todayAttendance, now, today);
+      const monthlyTotalMinutes =
+        monthAttendance.reduce((sum, row) => sum + row.totalWorkMinutes, 0) +
+        (workSession.active ? workSession.totalWorkMinutes : 0);
+      const todaysAttendanceLabel = !todayAttendance
+        ? 'Not Checked In'
+        : workSession.active
+          ? `Checked In (${todayAttendance.reportedLoginTime})`
+          : `Checked Out (${todayAttendance.reportedLogoutTime ?? todayAttendance.reportedLoginTime})`;
       const completedTasks = taskRows.filter((t) => t.status === 'COMPLETED').length;
       const pendingTasks = taskRows.filter((t) => t.status !== 'COMPLETED').length;
       const avgTaskProgress = taskRows.length > 0 ? Math.round(taskRows.reduce((s, t) => s + t.progressPercent, 0) / taskRows.length) : 0;
@@ -153,8 +163,8 @@ export function createEmployeeRouter(
           currentDate: today,
         },
         summaryCards: {
-          todaysAttendance: todayAttendance ? `Checked In (${todayAttendance.reportedLoginTime})` : 'Not Checked In',
-          todaysWorkingMinutes: todayAttendance?.totalWorkMinutes ?? 0,
+          todaysAttendance: todaysAttendanceLabel,
+          todaysWorkingMinutes: workSession.active ? workSession.totalWorkMinutes : (todayAttendance?.totalWorkMinutes ?? 0),
           monthlyWorkingMinutes: monthlyTotalMinutes,
           pendingTasks,
           completedTasks,
@@ -224,6 +234,7 @@ export function createEmployeeRouter(
             created_at: a.createdAt.toISOString(),
           })),
         },
+        workSession,
         preferences: {
           hiddenWidgets: Array.isArray(prefs?.hiddenWidgetsJson) ? (prefs.hiddenWidgetsJson as string[]) : [],
           pinnedShortcuts: Array.isArray(prefs?.pinnedShortcutsJson)

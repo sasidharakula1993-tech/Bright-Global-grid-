@@ -19,6 +19,23 @@ export const employeeApi = {
   // Attendance & Shifts
   getAttendance: (view = 'all') =>
     apiFetch<Record<string, any>>(`/api/employee/attendance?view=${encodeURIComponent(view)}`),
+  getWorkSession: () =>
+    apiFetch<{ workSession: import('../types/employee').WorkSessionState }>('/api/employee/attendance/work-session'),
+  startWork: (payload: { workLocation?: string; remarks?: string } = {}) =>
+    apiFetch<{ record: Record<string, any>; workSession: import('../types/employee').WorkSessionState; message: string }>(
+      '/api/employee/attendance/start-work',
+      { method: 'POST', body: JSON.stringify(payload) },
+    ),
+  endWork: (payload: { eodSummary?: string; remarks?: string } = {}) =>
+    apiFetch<{
+      record: Record<string, any>;
+      workSession: import('../types/employee').WorkSessionState;
+      workedSeconds: number;
+      message: string;
+    }>('/api/employee/attendance/end-work', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    }),
   submitManualLogin: (payload: {
     attendanceDate: string;
     manualLoginTime: string;

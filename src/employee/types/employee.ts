@@ -59,6 +59,19 @@ export interface EmployeeProfile {
   currentDate?: string;
 }
 
+export interface WorkSessionState {
+  status: 'IDLE' | 'ACTIVE' | 'COMPLETED';
+  active: boolean;
+  attendanceId: string | null;
+  attendanceDate: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  breakMinutes: number;
+  workedSeconds: number;
+  totalWorkMinutes: number;
+  workLocation: string | null;
+}
+
 export interface DashboardOverviewData {
   employee: EmployeeProfile;
   summaryCards: {
@@ -134,6 +147,7 @@ export interface DashboardOverviewData {
       created_at: string;
     }>;
   };
+  workSession?: WorkSessionState;
   preferences: {
     hiddenWidgets: string[];
     pinnedShortcuts: string[];

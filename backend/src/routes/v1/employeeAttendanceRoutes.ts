@@ -5,7 +5,16 @@ import type { createAuthMiddleware } from '../../middleware/auth.js';
 import { validateBody, validateQuery } from '../../middleware/validate.js';
 import { writeAuditLog } from '../../services/auditService.js';
 import { requireEmployeeId } from '../../services/scopeService.js';
-import { buildPaginationMeta, PaginationQuerySchema, uuidSchema } from '../../utils/dto.js';
+import {
+  buildPaginationMeta,
+  buildWorkSessionState,
+  PaginationQuerySchema,
+  serializeAttendanceAuditLog,
+  serializeAttendanceBreak,
+  serializeAttendanceCorrection,
+  serializeAttendanceRecord,
+  uuidSchema,
+} from '../../utils/dto.js';
 import { ConflictError, NotFoundError, ValidationError } from '../../utils/errors.js';
 import { buildSafeCsv, sendSafeExport } from '../../utils/exportSecurity.js';
 
@@ -83,6 +92,22 @@ const ShiftRequestSchema = z.object({
   reason: z.string().trim().min(2).max(500),
 });
 
+const StartWorkSchema = z
+  .object({
+    workLocation: z.enum(['Office', 'Remote', 'Hybrid', 'Other']).optional(),
+    remarks: z.string().trim().max(500).optional().default(''),
+  })
+  .optional()
+  .default({});
+
+const EndWorkSchema = z
+  .object({
+    eodSummary: z.string().trim().max(2000).optional().default(''),
+    remarks: z.string().trim().max(500).optional().default(''),
+  })
+  .optional()
+  .default({});
+
 export function createEmployeeAttendanceRouter(
   prisma: PrismaClient,
   authMiddleware: ReturnType<typeof createAuthMiddleware>,
@@ -106,7 +131,7 @@ export function createEmployeeAttendanceRouter(
         dateWhere = { attendanceDate: { startsWith: today.slice(0, 7) } };
       }
 
-      const [total, records, breaks, corrections, auditLogs, activeShift] = await Promise.all([
+      const [total, records, breaks, corrections, auditLogs, activeShift, todayRecord] = await Promise.all([
         prisma.attendanceRecord.count({ where: { employeeId: empId, ...dateWhere } }),
         prisma.attendanceRecord.findMany({
           where: { employeeId: empId, ...dateWhere },
@@ -118,18 +143,30 @@ export function createEmployeeAttendanceRouter(
         prisma.attendanceCorrection.findMany({ where: { employeeId: empId }, orderBy: { createdAt: 'desc' }, take: 30 }),
         prisma.attendanceAuditLog.findMany({ where: { employeeId: empId }, orderBy: { createdAt: 'desc' }, take: 40 }),
         prisma.employeeShift.findFirst({ where: { employeeId: empId, isActive: true }, include: { shift: true }, orderBy: { effectiveFrom: 'desc' } }),
+        prisma.attendanceRecord.findUnique({ where: { employeeId_attendanceDate: { employeeId: empId, attendanceDate: today } } }),
       ]);
 
-      const missingLogoutDates = records
-        .filter((r) => !r.reportedLogoutTime && r.attendanceDate < today)
+      const serializedRecords = records.map((r) => serializeAttendanceRecord(r, today));
+      const missingLogoutDates = serializedRecords
+        .filter((r) => r.missingCheckout)
         .map((r) => r.attendanceDate);
 
       res.json({
-        records,
-        breaks,
-        corrections,
-        auditLogs,
-        activeShift: activeShift ? { ...activeShift.shift, effective_from: activeShift.effectiveFrom } : null,
+        records: serializedRecords,
+        breaks: breaks.map(serializeAttendanceBreak),
+        corrections: corrections.map((c) => serializeAttendanceCorrection(c)),
+        auditLogs: auditLogs.map(serializeAttendanceAuditLog),
+        activeShift: activeShift
+          ? {
+              ...activeShift.shift,
+              start_time: activeShift.shift.startTime,
+              end_time: activeShift.shift.endTime,
+              grace_minutes: activeShift.shift.graceMinutes,
+              is_night_shift: activeShift.shift.isNightShift ? 1 : 0,
+              effective_from: activeShift.effectiveFrom,
+            }
+          : null,
+        workSession: buildWorkSessionState(todayRecord, new Date(), today),
         missingLogoutDates,
         pagination: buildPaginationMeta(total, page, limit),
       });
@@ -212,7 +249,8 @@ export function createEmployeeAttendanceRouter(
       });
 
       res.status(201).json({
-        record,
+        record: serializeAttendanceRecord(record),
+        workSession: buildWorkSessionState(record),
         message: 'Employee-reported login time saved with separate server submission timestamp.',
       });
     } catch (err) {
@@ -288,8 +326,251 @@ export function createEmployeeAttendanceRouter(
       });
 
       res.json({
-        record: updated,
+        record: serializeAttendanceRecord(updated),
+        workSession: buildWorkSessionState(updated),
         message: 'Employee-reported logout time linked and daily working duration calculated.',
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.get('/work-session', async (req, res, next) => {
+    try {
+      const empId = requireEmployeeId(req);
+      const now = new Date();
+      const today = now.toISOString().slice(0, 10);
+      const todayRecord = await prisma.attendanceRecord.findUnique({
+        where: { employeeId_attendanceDate: { employeeId: empId, attendanceDate: today } },
+      });
+      res.json({ workSession: buildWorkSessionState(todayRecord, now, today) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/start-work', requirePermission('attendance.update'), validateBody(StartWorkSchema), async (req, res, next) => {
+    try {
+      const empId = requireEmployeeId(req);
+      const { workLocation, remarks } = (req.body ?? {}) as z.infer<typeof StartWorkSchema>;
+      const now = new Date();
+      const today = now.toISOString().slice(0, 10);
+      const startTimeHhmm = now.toISOString().slice(11, 16);
+
+      const existing = await prisma.attendanceRecord.findUnique({
+        where: { employeeId_attendanceDate: { employeeId: empId, attendanceDate: today } },
+      });
+
+      if (existing) {
+        const isClosed = Boolean(existing.reportedLogoutTime || existing.logoutServerSubmittedAt);
+        throw new ConflictError(
+          isClosed
+            ? `Today's work session (${today}) is already completed. Submit an attendance correction request if an adjustment is needed.`
+            : `An active work session is already running for ${today}. End your current session before starting a new one.`,
+        );
+      }
+
+      const [profile, activeShift, holiday] = await Promise.all([
+        prisma.employee.findUnique({ where: { id: empId }, select: { workLocation: true } }),
+        prisma.employeeShift.findFirst({ where: { employeeId: empId, isActive: true }, include: { shift: true } }),
+        prisma.calendarEvent.findFirst({
+          where: { isCompanyWide: true, eventType: 'Company Holiday', startDatetime: { startsWith: today } },
+          select: { id: true },
+        }),
+      ]);
+
+      const resolvedLocation = workLocation ?? profile?.workLocation ?? 'Office';
+      const resolvedRemarks = remarks ? `One-click Start Work — ${remarks}` : 'One-click Start Work';
+      const shiftStartMins = parseTimeToMinutes(activeShift?.shift.startTime ?? '09:00') ?? 540;
+      const grace = activeShift?.shift.graceMinutes ?? 15;
+      const loginMins = now.getUTCHours() * 60 + now.getUTCMinutes();
+      const isLate = loginMins > shiftStartMins + grace;
+
+      const created = await prisma.$transaction(async (tx) => {
+        const row = await tx.attendanceRecord.create({
+          data: {
+            employeeId: empId,
+            attendanceDate: today,
+            reportedLoginTime: startTimeHhmm,
+            loginLocation: resolvedLocation,
+            loginRemarks: resolvedRemarks,
+            loginServerSubmittedAt: now,
+            status: 'Work In Progress',
+            isLate,
+            isHolidayWork: Boolean(holiday),
+          },
+        });
+
+        await tx.attendanceAuditLog.create({
+          data: {
+            attendanceId: row.id,
+            employeeId: empId,
+            action: 'ONE_CLICK_START_WORK',
+            previousDataJson: {},
+            newDataJson: {
+              attendanceDate: today,
+              startedAt: now.toISOString(),
+              workLocation: resolvedLocation,
+              isLate,
+            },
+            actorUserId: req.userAuth!.userId,
+          },
+        });
+
+        await writeAuditLog(tx as unknown as PrismaClient, {
+          userId: req.userAuth!.userId,
+          employeeId: empId,
+          action: 'ATTENDANCE_START_WORK',
+          entityType: 'attendance',
+          entityId: row.id,
+          details: { attendanceDate: today, startedAt: now.toISOString(), workLocation: resolvedLocation },
+          ipAddress: req.ip,
+        });
+
+        return row;
+      });
+
+      res.status(201).json({
+        record: serializeAttendanceRecord(created, today),
+        workSession: buildWorkSessionState(created, now, today),
+        message: 'Work session started. Working hours timer is running.',
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/end-work', requirePermission('attendance.update'), validateBody(EndWorkSchema), async (req, res, next) => {
+    try {
+      const empId = requireEmployeeId(req);
+      const { eodSummary, remarks } = (req.body ?? {}) as z.infer<typeof EndWorkSchema>;
+      const now = new Date();
+      const today = now.toISOString().slice(0, 10);
+      const endTimeHhmm = now.toISOString().slice(11, 16);
+
+      const todayRecord = await prisma.attendanceRecord.findUnique({
+        where: { employeeId_attendanceDate: { employeeId: empId, attendanceDate: today } },
+      });
+
+      let openRecord =
+        todayRecord && !todayRecord.reportedLogoutTime && !todayRecord.logoutServerSubmittedAt ? todayRecord : null;
+
+      if (!openRecord && !todayRecord) {
+        const cutoffMs = now.getTime() - 20 * 60 * 60 * 1000;
+        const recentOpen = await prisma.attendanceRecord.findFirst({
+          where: {
+            employeeId: empId,
+            reportedLogoutTime: null,
+            logoutServerSubmittedAt: null,
+          },
+          orderBy: { loginServerSubmittedAt: 'desc' },
+        });
+        if (recentOpen && recentOpen.loginServerSubmittedAt.getTime() >= cutoffMs) {
+          openRecord = recentOpen;
+        }
+      }
+
+      if (!openRecord) {
+        if (todayRecord && (todayRecord.reportedLogoutTime || todayRecord.logoutServerSubmittedAt)) {
+          throw new ConflictError(`Work session for ${today} has already been completed.`);
+        }
+        throw new NotFoundError('No active work session found. Click Start Work to begin tracking.');
+      }
+
+      const [activeShift, breaksForRecord] = await Promise.all([
+        prisma.employeeShift.findFirst({ where: { employeeId: empId, isActive: true }, include: { shift: true } }),
+        prisma.attendanceBreak.findMany({ where: { attendanceId: openRecord.id, employeeId: empId } }),
+      ]);
+
+      let breakMinutes = 0;
+      const openBreakIds: Array<{ id: string; extraMins: number }> = [];
+      for (const b of breaksForRecord) {
+        if (b.breakEnd) {
+          breakMinutes += Number(b.durationMinutes ?? 0);
+        } else {
+          const extraMins = Math.max(0, Math.floor((now.getTime() - b.breakStart.getTime()) / 60000));
+          breakMinutes += extraMins;
+          openBreakIds.push({ id: b.id, extraMins });
+        }
+      }
+      if (breaksForRecord.length === 0) {
+        breakMinutes = Number(openRecord.totalBreakMinutes ?? 0);
+      }
+
+      const grossSeconds = Math.max(0, Math.floor((now.getTime() - openRecord.loginServerSubmittedAt.getTime()) / 1000));
+      const workedSeconds = Math.max(0, grossSeconds - breakMinutes * 60);
+      const netWorkMinutes = Math.floor(workedSeconds / 60);
+      const isNightShift = Boolean(activeShift?.shift.isNightShift);
+      const shiftEndMins = parseTimeToMinutes(activeShift?.shift.endTime ?? '18:00') ?? 1080;
+      const logoutMins = now.getUTCHours() * 60 + now.getUTCMinutes();
+      const isEarlyDeparture = !isNightShift && netWorkMinutes >= 60 && logoutMins < shiftEndMins - 15;
+      const isHalfDay = netWorkMinutes < 270;
+      const overtimeMinutes = Math.max(0, netWorkMinutes - 480);
+      const finalStatus = isHalfDay ? 'Half-Day (Completed)' : 'Completed';
+      const resolvedRemarks = remarks ? `One-click End Work — ${remarks}` : 'One-click End Work';
+      const resolvedEodSummary = eodSummary || openRecord.eodWorkSummary || 'Completed work session';
+
+      const updated = await prisma.$transaction(async (tx) => {
+        for (const ob of openBreakIds) {
+          await tx.attendanceBreak.update({
+            where: { id: ob.id },
+            data: { breakEnd: now, durationMinutes: ob.extraMins },
+          });
+        }
+
+        const nextRow = await tx.attendanceRecord.update({
+          where: { id: openRecord.id },
+          data: {
+            reportedLogoutTime: endTimeHhmm,
+            eodWorkSummary: resolvedEodSummary,
+            logoutRemarks: resolvedRemarks,
+            logoutServerSubmittedAt: now,
+            totalWorkMinutes: netWorkMinutes,
+            totalBreakMinutes: breakMinutes,
+            status: finalStatus,
+            isEarlyDeparture,
+            isHalfDay,
+            overtimeMinutes,
+          },
+        });
+
+        await tx.attendanceAuditLog.create({
+          data: {
+            attendanceId: openRecord.id,
+            employeeId: empId,
+            action: 'ONE_CLICK_END_WORK',
+            previousDataJson: {
+              startedAt: openRecord.loginServerSubmittedAt.toISOString(),
+              status: openRecord.status,
+            },
+            newDataJson: {
+              endedAt: now.toISOString(),
+              workedSeconds,
+              totalWorkMinutes: netWorkMinutes,
+              status: finalStatus,
+            },
+            actorUserId: req.userAuth!.userId,
+          },
+        });
+
+        await writeAuditLog(tx as unknown as PrismaClient, {
+          userId: req.userAuth!.userId,
+          employeeId: empId,
+          action: 'ATTENDANCE_END_WORK',
+          entityType: 'attendance',
+          entityId: openRecord.id,
+          details: { endedAt: now.toISOString(), workedSeconds, totalWorkMinutes: netWorkMinutes },
+          ipAddress: req.ip,
+        });
+
+        return nextRow;
+      });
+
+      res.json({
+        record: serializeAttendanceRecord(updated, today),
+        workSession: { ...buildWorkSessionState(updated, now, today), workedSeconds },
+        workedSeconds,
+        message: 'Work session ended and daily attendance hours saved.',
       });
     } catch (err) {
       next(err);

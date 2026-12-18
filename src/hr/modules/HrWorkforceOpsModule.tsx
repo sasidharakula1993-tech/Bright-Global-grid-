@@ -337,8 +337,11 @@ export const HrWorkforceOpsModule: React.FC<HrWorkforceOpsModuleProps> = ({ subV
                     <td><strong>{r.employee_name}</strong></td>
                     <td>{r.department_name}</td>
                     <td>{r.attendance_date}</td>
-                    <td>{r.reported_login_time} &rarr; {r.reported_logout_time ?? 'Pending'}</td>
-                    <td><span className="bgg-badge">{r.status}</span></td>
+                    <td>{r.reported_login_time} &rarr; {r.reported_logout_time ?? (r.missing_checkout ? 'Missing Checkout' : 'Active')}</td>
+                    <td>
+                      <span className="bgg-badge">{r.status}</span>
+                      {Boolean(r.missing_checkout) && <span className="bgg-badge bgg-badge-high">Missing Checkout</span>}
+                    </td>
                   </tr>
                 ))}
               </tbody>

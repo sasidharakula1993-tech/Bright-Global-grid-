@@ -12,6 +12,7 @@ import {
   Repeat,
 } from 'lucide-react';
 import { employeeApi } from '../services/employeeApi';
+import { WorkTimerWidget } from '../components/WorkTimerWidget';
 
 interface AttendanceWorkspaceModuleProps {
   subView: 'attendance' | 'working-hours' | 'shifts';
@@ -262,6 +263,17 @@ export const AttendanceWorkspaceModule: React.FC<AttendanceWorkspaceModuleProps>
           {feedback.type === 'ok' ? <CheckCircle2 size={17} /> : <AlertCircle size={17} />}
           <span>{feedback.text}</span>
         </div>
+      )}
+
+      {subView !== 'shifts' && (
+        <WorkTimerWidget
+          initialSession={data?.workSession ?? null}
+          onSessionUpdated={(_, msg) => {
+            if (msg) setFeedback({ type: 'ok', text: msg });
+            void loadAll();
+            onChanged?.();
+          }}
+        />
       )}
 
       {/* Working Hours & Attendance Summary Strip */}

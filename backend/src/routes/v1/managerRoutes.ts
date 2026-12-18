@@ -13,6 +13,8 @@ import {
   PaginationQuerySchema,
   resolveDateWindow,
   SearchQuerySchema,
+  serializeAttendanceCorrection,
+  serializeAttendanceRecord,
   serializeEmployeeSelfProfile,
   serializeNotification,
   toIsoDate,
@@ -407,13 +409,31 @@ export function createManagerRouter(
   router.get('/attendance', requirePermission('attendance.read'), async (req, res, next) => {
     try {
       const scope = await getAuthorizedManagerScope(prisma, requireEmployeeId(req));
+      const today = new Date().toISOString().slice(0, 10);
       const [records, corrections] = scope.employeeIds.length > 0
         ? await Promise.all([
-            prisma.attendanceRecord.findMany({ where: { employeeId: { in: scope.employeeIds } }, include: { employee: { select: { fullName: true, employeeCode: true } } }, orderBy: { attendanceDate: 'desc' }, take: 100 }),
-            prisma.attendanceCorrection.findMany({ where: { employeeId: { in: scope.employeeIds } }, include: { employee: { select: { fullName: true, employeeCode: true } } }, orderBy: { createdAt: 'desc' }, take: 50 }),
+            prisma.attendanceRecord.findMany({
+              where: { employeeId: { in: scope.employeeIds } },
+              include: { employee: { select: { fullName: true, employeeCode: true } } },
+              orderBy: { attendanceDate: 'desc' },
+              take: 100,
+            }),
+            prisma.attendanceCorrection.findMany({
+              where: { employeeId: { in: scope.employeeIds } },
+              include: {
+                employee: { select: { fullName: true, employeeCode: true } },
+                attendance: { select: { reportedLoginTime: true, reportedLogoutTime: true } },
+              },
+              orderBy: { createdAt: 'desc' },
+              take: 50,
+            }),
           ])
         : [[], []];
-      res.json({ records, corrections, canApproveCorrections: scope.permissions.canApproveAttendanceCorrections });
+      res.json({
+        records: records.map((r) => serializeAttendanceRecord(r, today)),
+        corrections: corrections.map((c) => serializeAttendanceCorrection(c)),
+        canApproveCorrections: scope.permissions.canApproveAttendanceCorrections,
+      });
     } catch (err) {
       next(err);
     }

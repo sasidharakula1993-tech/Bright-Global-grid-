@@ -334,8 +334,27 @@ function buildWorkflowTestEnv() {
           : args?.where?.id;
         return attendanceRecords.get(key) ?? null;
       },
+      findFirst: async (args: any) => {
+        const unique = Array.from(new Map([...attendanceRecords.values()].map((r) => [r.id, r])).values());
+        return unique.find((r) => (!args?.where?.employeeId || r.employeeId === args.where.employeeId)) ?? null;
+      },
       create: async (args: any) => {
-        const row = { id: IDS.attRec1, totalWorkMinutes: 0, totalBreakMinutes: 0, reportedLogoutTime: null, ...args.data };
+        const id = args.data.id ?? `att-${attendanceRecords.size + 1}`;
+        const row = {
+          id,
+          totalWorkMinutes: 0,
+          totalBreakMinutes: 0,
+          reportedLogoutTime: null,
+          logoutServerSubmittedAt: null,
+          eodWorkSummary: null,
+          logoutRemarks: null,
+          isLate: false,
+          isEarlyDeparture: false,
+          isHalfDay: false,
+          overtimeMinutes: 0,
+          isHolidayWork: false,
+          ...args.data,
+        };
         attendanceRecords.set(`${row.employeeId}:${row.attendanceDate}`, row);
         attendanceRecords.set(row.id, row);
         return row;
@@ -347,7 +366,30 @@ function buildWorkflowTestEnv() {
         attendanceRecords.set(`${updated.employeeId}:${updated.attendanceDate}`, updated);
         return updated;
       },
-      findMany: async () => [...attendanceRecords.values()],
+      findMany: async (args: any) => {
+        const unique = Array.from(new Map([...attendanceRecords.values()].map((r) => [r.id, r])).values());
+        const filtered = unique.filter((r) => {
+          if (args?.where?.employeeId) {
+            if (typeof args.where.employeeId === 'string' && r.employeeId !== args.where.employeeId) return false;
+            if (args.where.employeeId?.in && !args.where.employeeId.in.includes(r.employeeId)) return false;
+          }
+          if (args?.where?.attendanceDate && typeof args.where.attendanceDate === 'string' && r.attendanceDate !== args.where.attendanceDate) {
+            return false;
+          }
+          return true;
+        });
+        return filtered.map((r) =>
+          args?.include?.employee
+            ? {
+                ...r,
+                employee: {
+                  fullName: employees.get(r.employeeId)?.fullName ?? 'Alex Morgan',
+                  employeeCode: employees.get(r.employeeId)?.employeeCode ?? 'BGG-EMP-1042',
+                },
+              }
+            : r,
+        );
+      },
     }),
     attendanceBreak: makeProxy({
       findFirst: async (args: any) => {
@@ -428,7 +470,7 @@ function buildWorkflowTestEnv() {
     }),
   };
 
-  return { app: createApp({ env: TEST_ENV, prisma: prisma as any }), issueCookie, auditLogs, leaveBalances };
+  return { app: createApp({ env: TEST_ENV, prisma: prisma as any }), issueCookie, auditLogs, leaveBalances, attendanceRecords };
 }
 
 describe('Phase 2C–2E Employee Management, Attendance & Workflow APIs', () => {
@@ -604,5 +646,94 @@ describe('Phase 2C–2E Employee Management, Attendance & Workflow APIs', () => 
       .set('Cookie', empCookie)
       .send({ title: 'Release notes', content: 'Draft v1 summary', noteType: 'Todo', priority: 'Medium' });
     expect(plannerRes.status).toBe(201);
+  });
+
+  it('One-Click Work Timer: auth does NOT start timer, Start Work creates server session, blocks duplicate, persists on refresh, End Work saves duration, TL sees missing checkout', async () => {
+    const { app, issueCookie, attendanceRecords } = buildWorkflowTestEnv();
+    const empCookie = issueCookie('EMPLOYEE');
+    const tlCookie = issueCookie('TEAM_LEADER');
+
+    // Website login alone does not create an active work session
+    const initialSession = await request(app)
+      .get('/api/employee/attendance/work-session')
+      .set('Cookie', empCookie);
+    expect(initialSession.status).toBe(200);
+    expect(initialSession.body.workSession.status).toBe('IDLE');
+    expect(initialSession.body.workSession.active).toBe(false);
+
+    // Seed an unclosed past attendance record to verify Missing Checkout reporting for TL
+    attendanceRecords.set(`${IDS.emp1}:2026-12-01`, {
+      id: 'att-past-missing',
+      employeeId: IDS.emp1,
+      attendanceDate: '2026-12-01',
+      reportedLoginTime: '09:00',
+      loginLocation: 'Office',
+      loginRemarks: 'One-click Start Work',
+      loginServerSubmittedAt: new Date('2026-12-01T09:00:00Z'),
+      reportedLogoutTime: null,
+      logoutServerSubmittedAt: null,
+      eodWorkSummary: null,
+      logoutRemarks: null,
+      totalWorkMinutes: 0,
+      totalBreakMinutes: 0,
+      status: 'Work In Progress',
+      isLate: false,
+      isEarlyDeparture: false,
+      isHalfDay: false,
+      overtimeMinutes: 0,
+      isHolidayWork: false,
+    });
+
+    // One-click Start Work creates server-timestamped active session
+    const startRes = await request(app)
+      .post('/api/employee/attendance/start-work')
+      .set('Cookie', empCookie)
+      .send({ workLocation: 'Office' });
+    expect(startRes.status).toBe(201);
+    expect(startRes.body.workSession.status).toBe('ACTIVE');
+    expect(startRes.body.workSession.active).toBe(true);
+    expect(typeof startRes.body.workSession.startedAt).toBe('string');
+
+    // Duplicate Start Work while active is rejected (409 Conflict)
+    const dupStart = await request(app)
+      .post('/api/employee/attendance/start-work')
+      .set('Cookie', empCookie)
+      .send({});
+    expect(dupStart.status).toBe(409);
+
+    // Browser refresh reload picks up active session with server startedAt
+    const refreshSession = await request(app)
+      .get('/api/employee/attendance/work-session')
+      .set('Cookie', empCookie);
+    expect(refreshSession.status).toBe(200);
+    expect(refreshSession.body.workSession.status).toBe('ACTIVE');
+    expect(refreshSession.body.workSession.startedAt).toBe(startRes.body.workSession.startedAt);
+
+    // Team Leader sees active session + past missing checkout + serialized fields
+    const tlAtt = await request(app)
+      .get('/api/team-leader/attendance')
+      .set('Cookie', tlCookie);
+    expect(tlAtt.status).toBe(200);
+    const missingRow = tlAtt.body.records.find((r: any) => r.attendance_date === '2026-12-01');
+    expect(missingRow).toBeDefined();
+    expect(missingRow.missing_checkout).toBe(true);
+    expect(missingRow.employee_name).toBe('Alex Morgan');
+
+    // Employee blocked from Team Leader attendance endpoint
+    const empForbidden = await request(app)
+      .get('/api/team-leader/attendance')
+      .set('Cookie', empCookie);
+    expect(empForbidden.status).toBe(403);
+
+    // One-click End Work closes active session and computes duration
+    const endRes = await request(app)
+      .post('/api/employee/attendance/end-work')
+      .set('Cookie', empCookie)
+      .send({ eodSummary: 'Wrapped sprint tasks' });
+    expect(endRes.status).toBe(200);
+    expect(endRes.body.workSession.status).toBe('COMPLETED');
+    expect(endRes.body.workSession.active).toBe(false);
+    expect(typeof endRes.body.workSession.endedAt).toBe('string');
+    expect(endRes.body.record.reported_logout_time).toBeTruthy();
   });
 });

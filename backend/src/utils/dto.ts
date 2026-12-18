@@ -335,3 +335,248 @@ export function formatErrorEnvelope(code: string, message: string, details?: unk
     },
   };
 }
+
+export interface WorkSessionDto {
+  status: 'IDLE' | 'ACTIVE' | 'COMPLETED';
+  active: boolean;
+  attendanceId: string | null;
+  attendanceDate: string;
+  startedAt: string | null;
+  endedAt: string | null;
+  breakMinutes: number;
+  workedSeconds: number;
+  totalWorkMinutes: number;
+  workLocation: string | null;
+}
+
+export interface AttendanceRecordSerializerInput {
+  id: string;
+  employeeId: string;
+  attendanceDate: string;
+  reportedLoginTime: string;
+  loginLocation: string;
+  loginRemarks: string;
+  loginServerSubmittedAt: Date | string;
+  reportedLogoutTime: string | null;
+  eodWorkSummary: string | null;
+  logoutRemarks: string | null;
+  logoutServerSubmittedAt: Date | string | null;
+  totalWorkMinutes: number;
+  totalBreakMinutes: number;
+  status: string;
+  isLate: boolean;
+  isEarlyDeparture: boolean;
+  isHalfDay: boolean;
+  overtimeMinutes: number;
+  isHolidayWork: boolean;
+  employee?: {
+    fullName: string;
+    employeeCode: string;
+    department?: { name: string } | null;
+  } | null;
+}
+
+function toUtcIsoString(value: Date | string | null | undefined): string | null {
+  if (!value) return null;
+  if (value instanceof Date) return value.toISOString();
+  return String(value);
+}
+
+/**
+ * Computes active or completed one-click work session state strictly from server timestamps.
+ */
+export function buildWorkSessionState(
+  record: AttendanceRecordSerializerInput | null | undefined,
+  now = new Date(),
+  fallbackDate?: string,
+): WorkSessionDto {
+  const today = fallbackDate ?? now.toISOString().slice(0, 10);
+  if (!record) {
+    return {
+      status: 'IDLE',
+      active: false,
+      attendanceId: null,
+      attendanceDate: today,
+      startedAt: null,
+      endedAt: null,
+      breakMinutes: 0,
+      workedSeconds: 0,
+      totalWorkMinutes: 0,
+      workLocation: null,
+    };
+  }
+
+  const startMs = new Date(record.loginServerSubmittedAt).getTime();
+  const startedAtIso = Number.isFinite(startMs) ? new Date(startMs).toISOString() : null;
+  const breakMinutes = Number(record.totalBreakMinutes ?? 0);
+  const isClosed = Boolean(record.reportedLogoutTime || record.logoutServerSubmittedAt);
+
+  if (!isClosed && Number.isFinite(startMs)) {
+    const grossSeconds = Math.max(0, Math.floor((now.getTime() - startMs) / 1000));
+    const workedSeconds = Math.max(0, grossSeconds - breakMinutes * 60);
+    return {
+      status: 'ACTIVE',
+      active: true,
+      attendanceId: record.id,
+      attendanceDate: record.attendanceDate,
+      startedAt: startedAtIso,
+      endedAt: null,
+      breakMinutes,
+      workedSeconds,
+      totalWorkMinutes: Math.floor(workedSeconds / 60),
+      workLocation: record.loginLocation,
+    };
+  }
+
+  const endedAtIso = toUtcIsoString(record.logoutServerSubmittedAt);
+  const endMs = endedAtIso ? new Date(endedAtIso).getTime() : NaN;
+  const isOneClick =
+    record.loginRemarks.includes('One-click Start Work') ||
+    Boolean(record.logoutRemarks?.includes('One-click End Work'));
+  const workedSeconds =
+    isOneClick && Number.isFinite(startMs) && Number.isFinite(endMs)
+      ? Math.max(0, Math.floor((endMs - startMs) / 1000) - breakMinutes * 60)
+      : Math.max(0, Number(record.totalWorkMinutes ?? 0) * 60);
+
+  return {
+    status: 'COMPLETED',
+    active: false,
+    attendanceId: record.id,
+    attendanceDate: record.attendanceDate,
+    startedAt: startedAtIso,
+    endedAt: endedAtIso,
+    breakMinutes,
+    workedSeconds,
+    totalWorkMinutes: Number(record.totalWorkMinutes ?? 0),
+    workLocation: record.loginLocation,
+  };
+}
+
+/**
+ * Serializes AttendanceRecord with both existing camelCase properties and UI snake_case fields,
+ * including server timestamps and missing-checkout detection for team/management reporting.
+ */
+export function serializeAttendanceRecord<T extends AttendanceRecordSerializerInput>(
+  r: T,
+  todayIso = new Date().toISOString().slice(0, 10),
+) {
+  const loginIso = toUtcIsoString(r.loginServerSubmittedAt) ?? '';
+  const logoutIso = toUtcIsoString(r.logoutServerSubmittedAt);
+  const isClosed = Boolean(r.reportedLogoutTime || logoutIso);
+  const missingCheckout = !isClosed && r.attendanceDate < todayIso;
+  const activeSession = !isClosed && r.attendanceDate === todayIso;
+
+  return {
+    ...r,
+    attendance_date: r.attendanceDate,
+    reported_login_time: r.reportedLoginTime,
+    login_location: r.loginLocation,
+    login_remarks: r.loginRemarks,
+    login_server_submitted_at: loginIso,
+    reported_logout_time: r.reportedLogoutTime,
+    eod_work_summary: r.eodWorkSummary,
+    logout_remarks: r.logoutRemarks,
+    logout_server_submitted_at: logoutIso,
+    total_work_minutes: r.totalWorkMinutes,
+    total_break_minutes: r.totalBreakMinutes,
+    is_late: r.isLate ? 1 : 0,
+    is_early_departure: r.isEarlyDeparture ? 1 : 0,
+    is_half_day: r.isHalfDay ? 1 : 0,
+    overtime_minutes: r.overtimeMinutes,
+    is_holiday_work: r.isHolidayWork ? 1 : 0,
+    startedAt: loginIso,
+    endedAt: logoutIso,
+    activeSession,
+    missingCheckout,
+    missing_checkout: missingCheckout,
+    ...(r.employee
+      ? {
+          employee_name: r.employee.fullName,
+          employee_code: r.employee.employeeCode,
+          ...(r.employee.department ? { department_name: r.employee.department.name } : {}),
+        }
+      : {}),
+  };
+}
+
+export function serializeAttendanceBreak<
+  T extends {
+    id: string;
+    attendanceId: string;
+    employeeId: string;
+    breakStart: Date | string;
+    breakEnd: Date | string | null;
+    durationMinutes: number;
+    breakType: string;
+    notes: string;
+  },
+>(b: T) {
+  const startIso = toUtcIsoString(b.breakStart) ?? '';
+  const endIso = toUtcIsoString(b.breakEnd);
+  return {
+    ...b,
+    attendance_id: b.attendanceId,
+    employee_id: b.employeeId,
+    break_start: startIso.slice(11, 16) || startIso,
+    break_end: endIso ? endIso.slice(11, 16) || endIso : null,
+    duration_minutes: b.durationMinutes,
+    break_type: b.breakType,
+  };
+}
+
+export function serializeAttendanceCorrection<
+  T extends {
+    id: string;
+    attendanceId: string | null;
+    employeeId: string;
+    attendanceDate: string;
+    requestedLoginTime: string | null;
+    requestedLogoutTime: string | null;
+    reason: string;
+    status: string;
+    approverName: string;
+    reviewedAt: Date | string | null;
+    createdAt: Date | string;
+    employee?: { fullName: string; employeeCode?: string | null } | null;
+    attendance?: { reportedLoginTime: string; reportedLogoutTime: string | null } | null;
+  },
+>(c: T) {
+  return {
+    ...c,
+    attendance_id: c.attendanceId,
+    employee_id: c.employeeId,
+    attendance_date: c.attendanceDate,
+    requested_login_time: c.requestedLoginTime,
+    requested_logout_time: c.requestedLogoutTime,
+    approver_name: c.approverName,
+    reviewed_at: toUtcIsoString(c.reviewedAt),
+    created_at: toUtcIsoString(c.createdAt),
+    ...(c.employee
+      ? {
+          employee_name: c.employee.fullName,
+          ...(c.employee.employeeCode ? { employee_code: c.employee.employeeCode } : {}),
+        }
+      : {}),
+    ...(c.attendance
+      ? {
+          original_login_time: c.attendance.reportedLoginTime,
+          original_logout_time: c.attendance.reportedLogoutTime,
+        }
+      : {}),
+  };
+}
+
+export function serializeAttendanceAuditLog<
+  T extends {
+    id: string;
+    attendanceId: string | null;
+    action: string;
+    createdAt: Date | string;
+  },
+>(a: T) {
+  return {
+    ...a,
+    attendance_id: a.attendanceId,
+    created_at: toUtcIsoString(a.createdAt),
+  };
+}

@@ -34,9 +34,11 @@ function padTwo(val: number): string {
  * Top 4 Hero KPI cards matching the clean White/Neon-Blue reference design.
  */
 export const OverviewCards: React.FC<OverviewCardsProps> = ({ summaryCards, onNavigate }) => {
+  const lowerAtt = summaryCards.todaysAttendance.toLowerCase();
   const isCheckedIn =
-    summaryCards.todaysAttendance.toLowerCase().includes('checked in') &&
-    !summaryCards.todaysAttendance.toLowerCase().includes('not');
+    (lowerAtt.includes('checked in') || lowerAtt.includes('work in progress')) &&
+    !lowerAtt.includes('not');
+  const isCheckedOut = lowerAtt.includes('checked out');
 
   const heroCards: Array<{
     label: string;
@@ -51,7 +53,7 @@ export const OverviewCards: React.FC<OverviewCardsProps> = ({ summaryCards, onNa
     {
       label: "Today's Attendance",
       value: summaryCards.todaysAttendance,
-      sub: isCheckedIn ? 'Checked In' : 'Daily check-in log',
+      sub: isCheckedIn ? 'Checked In' : isCheckedOut ? 'Shift Completed' : 'Daily check-in log',
       icon: Clock,
       target: 'attendance',
       pillTone: isCheckedIn ? 'green' : 'blue',

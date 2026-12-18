@@ -18,6 +18,8 @@ import {
   NotificationIdParamSchema,
   PaginationQuerySchema,
   SearchQuerySchema,
+  serializeAttendanceCorrection,
+  serializeAttendanceRecord,
   serializeEmployeeSelfProfile,
   serializeNotification,
   toIsoDate,
@@ -708,9 +710,10 @@ export function createHrRouter(
         }),
       ]);
 
+      const today = new Date().toISOString().slice(0, 10);
       res.json({
-        records: records.map((r) => ({ ...r, employee_name: r.employee.fullName, employee_code: r.employee.employeeCode, department_name: r.employee.department.name })),
-        corrections: corrections.map((c) => ({ ...c, employee_name: c.employee.fullName, employee_code: c.employee.employeeCode, original_login_time: c.attendance?.reportedLoginTime ?? null, original_logout_time: c.attendance?.reportedLogoutTime ?? null })),
+        records: records.map((r) => serializeAttendanceRecord(r, today)),
+        corrections: corrections.map((c) => serializeAttendanceCorrection(c)),
         auditLogs: auditLogs.map((a) => ({ ...a, employee_name: a.employee.fullName })),
       });
     } catch (err) {
