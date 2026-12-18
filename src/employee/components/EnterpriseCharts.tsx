@@ -68,13 +68,13 @@ export const TaskCompletionDonut: React.FC<{
   return (
     <div className="bgg-donut-wrap">
       <svg viewBox="0 0 120 120" className="bgg-donut-svg" aria-label="Monthly Task Completion Chart">
-        <circle cx="60" cy="60" r={radius} fill="none" stroke="#EEF2F6" strokeWidth="14" />
+        <circle cx="60" cy="60" r={radius} fill="none" stroke="#E5E7EB" strokeWidth="14" />
         <circle
           cx="60"
           cy="60"
           r={radius}
           fill="none"
-          stroke="#1264D8"
+          stroke="#2563FF"
           strokeWidth="14"
           strokeDasharray={`${seg1} ${circumference}`}
           transform="rotate(-90 60 60)"
@@ -84,7 +84,7 @@ export const TaskCompletionDonut: React.FC<{
           cy="60"
           r={radius}
           fill="none"
-          stroke="#55B5FF"
+          stroke="#93C5FD"
           strokeWidth="14"
           strokeDasharray={`${seg2} ${circumference}`}
           strokeDashoffset={-seg1}
@@ -95,7 +95,7 @@ export const TaskCompletionDonut: React.FC<{
           cy="60"
           r={radius}
           fill="none"
-          stroke="#94A3B8"
+          stroke="#9CA3AF"
           strokeWidth="14"
           strokeDasharray={`${seg3} ${circumference}`}
           strokeDashoffset={-(seg1 + seg2)}

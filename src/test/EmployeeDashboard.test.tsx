@@ -152,4 +152,52 @@ describe('EmployeeDashboard Enterprise UI & Navigation', () => {
       expect(screen.getByRole('button', { name: 'Organization Chart' })).toBeInTheDocument();
     });
   });
+
+  it('shows categorized Leave & Benefits navigation, Quick Actions, Today\'s Work, and error retry state', async () => {
+    const user = userEvent.setup();
+    let callCount = 0;
+
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+      const url = typeof input === 'string' ? input : input.toString();
+      if (url.includes('/api/employee/overview')) {
+        callCount += 1;
+        if (callCount === 1) {
+          return new Response(JSON.stringify({ message: 'Temporary workspace outage' }), {
+            status: 503,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify(MOCK_OVERVIEW), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      return new Response(JSON.stringify({ tasks: [], comments: [] }), {
+        status: 200,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    render(<EmployeeDashboard onLogout={vi.fn()} />);
+
+    await waitFor(() => {
+      expect(screen.getByText(/Temporary workspace outage/i)).toBeInTheDocument();
+    });
+
+    await user.click(screen.getByRole('button', { name: /Retry/i }));
+
+    await waitFor(() => {
+      expect(screen.getByText(/Welcome back, Alex Morgan/i)).toBeInTheDocument();
+    });
+
+    expect(screen.getByRole('button', { name: /LEAVE & BENEFITS/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /Today's Work/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Attendance Check-In \/ Out/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /Apply Leave/i })).toBeInTheDocument();
+
+    await user.click(screen.getByRole('button', { name: /View all/i }));
+    await waitFor(() => {
+      expect(screen.getByRole('button', { name: /Back to Overview/i })).toBeInTheDocument();
+    });
+  });
 });
