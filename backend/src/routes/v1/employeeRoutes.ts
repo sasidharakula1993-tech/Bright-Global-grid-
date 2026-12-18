@@ -2,6 +2,7 @@ import { Router } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import { z } from 'zod';
 import type { createAuthMiddleware } from '../../middleware/auth.js';
+import { withDbReadRetry } from '../../config/prisma.js';
 import { validateBody, validateParams, validateQuery } from '../../middleware/validate.js';
 import { writeAuditLog } from '../../services/auditService.js';
 import { requireEmployeeId } from '../../services/scopeService.js';
@@ -73,6 +74,7 @@ export function createEmployeeRouter(
       const currentMonthPrefix = today.slice(0, 7);
       const currentYear = new Date().getFullYear();
 
+      // Execute overview queries in bounded batches to prevent PostgreSQL pool exhaustion (P2024)
       const [
         profile,
         todayAttendance,
@@ -80,48 +82,62 @@ export function createEmployeeRouter(
         recentAttendanceDesc,
         taskRows,
         activeProjectsCount,
+      ] = await withDbReadRetry(() =>
+        Promise.all([
+          prisma.employee.findUnique({ where: { id: empId }, include: { department: { select: { name: true, code: true } } } }),
+          prisma.attendanceRecord.findUnique({ where: { employeeId_attendanceDate: { employeeId: empId, attendanceDate: today } } }),
+          prisma.attendanceRecord.findMany({ where: { employeeId: empId, attendanceDate: { startsWith: currentMonthPrefix } }, orderBy: { attendanceDate: 'asc' } }),
+          prisma.attendanceRecord.findMany({ where: { employeeId: empId }, orderBy: { attendanceDate: 'desc' }, take: 7 }),
+          prisma.task.findMany({ where: { employeeId: empId }, include: { project: { select: { name: true } } }, orderBy: { dueDate: 'asc' } }),
+          prisma.projectMember.count({ where: { employeeId: empId, project: { status: 'ACTIVE' } } }),
+        ]),
+      );
+
+      const [
         upcomingMeetings,
         leaveRows,
         pendingLeaves,
         pendingCorrections,
         pendingExpenses,
         announcements,
+      ] = await withDbReadRetry(() =>
+        Promise.all([
+          prisma.meetingParticipant.findMany({
+            where: { employeeId: empId, meeting: { startDatetime: { gte: today } } },
+            include: { meeting: { select: { id: true, title: true, startDatetime: true, location: true } } },
+            take: 5,
+          }),
+          prisma.leaveBalance.findMany({ where: { employeeId: empId, year: currentYear } }),
+          prisma.leaveRequest.count({ where: { employeeId: empId, status: 'PENDING' } }),
+          prisma.attendanceCorrection.count({ where: { employeeId: empId, status: 'Pending' } }),
+          prisma.expense.count({ where: { employeeId: empId, status: { in: ['SUBMITTED', 'UNDER_REVIEW'] } } }),
+          prisma.announcement.findMany({
+            where: { OR: [{ scope: { in: ['Company', 'News', 'Notice'] } }, ...(deptId ? [{ departmentId: deptId }] : [])] },
+            orderBy: [{ isPinned: 'desc' }, { publishedAt: 'desc' }],
+            take: 5,
+          }),
+        ]),
+      );
+
+      const [
         upcomingEvents,
         notifications,
         recentActivities,
         goals,
         prefs,
-      ] = await Promise.all([
-        prisma.employee.findUnique({ where: { id: empId }, include: { department: { select: { name: true, code: true } } } }),
-        prisma.attendanceRecord.findUnique({ where: { employeeId_attendanceDate: { employeeId: empId, attendanceDate: today } } }),
-        prisma.attendanceRecord.findMany({ where: { employeeId: empId, attendanceDate: { startsWith: currentMonthPrefix } }, orderBy: { attendanceDate: 'asc' } }),
-        prisma.attendanceRecord.findMany({ where: { employeeId: empId }, orderBy: { attendanceDate: 'desc' }, take: 7 }),
-        prisma.task.findMany({ where: { employeeId: empId }, include: { project: { select: { name: true } } }, orderBy: { dueDate: 'asc' } }),
-        prisma.projectMember.count({ where: { employeeId: empId, project: { status: 'ACTIVE' } } }),
-        prisma.meetingParticipant.findMany({
-          where: { employeeId: empId, meeting: { startDatetime: { gte: today } } },
-          include: { meeting: { select: { id: true, title: true, startDatetime: true, location: true } } },
-          take: 5,
-        }),
-        prisma.leaveBalance.findMany({ where: { employeeId: empId, year: currentYear } }),
-        prisma.leaveRequest.count({ where: { employeeId: empId, status: 'PENDING' } }),
-        prisma.attendanceCorrection.count({ where: { employeeId: empId, status: 'Pending' } }),
-        prisma.expense.count({ where: { employeeId: empId, status: { in: ['SUBMITTED', 'UNDER_REVIEW'] } } }),
-        prisma.announcement.findMany({
-          where: { OR: [{ scope: { in: ['Company', 'News', 'Notice'] } }, ...(deptId ? [{ departmentId: deptId }] : [])] },
-          orderBy: [{ isPinned: 'desc' }, { publishedAt: 'desc' }],
-          take: 5,
-        }),
-        prisma.calendarEvent.findMany({
-          where: { OR: [{ employeeId: empId }, { isCompanyWide: true }], startDatetime: { gte: today } },
-          orderBy: { startDatetime: 'asc' },
-          take: 5,
-        }),
-        prisma.notification.findMany({ where: { employeeId: empId }, orderBy: { createdAt: 'desc' }, take: 6 }),
-        prisma.auditLog.findMany({ where: { employeeId: empId }, orderBy: { createdAt: 'desc' }, take: 8, select: { id: true, action: true, entityType: true, createdAt: true } }),
-        prisma.goalOkr.findMany({ where: { employeeId: empId, isDraft: false }, select: { progressPercent: true } }),
-        prisma.dashboardPreference.findUnique({ where: { employeeId: empId } }),
-      ]);
+      ] = await withDbReadRetry(() =>
+        Promise.all([
+          prisma.calendarEvent.findMany({
+            where: { OR: [{ employeeId: empId }, { isCompanyWide: true }], startDatetime: { gte: today } },
+            orderBy: { startDatetime: 'asc' },
+            take: 5,
+          }),
+          prisma.notification.findMany({ where: { employeeId: empId }, orderBy: { createdAt: 'desc' }, take: 6 }),
+          prisma.auditLog.findMany({ where: { employeeId: empId }, orderBy: { createdAt: 'desc' }, take: 8, select: { id: true, action: true, entityType: true, createdAt: true } }),
+          prisma.goalOkr.findMany({ where: { employeeId: empId, isDraft: false }, select: { progressPercent: true } }),
+          prisma.dashboardPreference.findUnique({ where: { employeeId: empId } }),
+        ]),
+      );
 
       if (!profile) {
         throw new NotFoundError('Employee profile not found.');

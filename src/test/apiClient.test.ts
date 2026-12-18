@@ -1,4 +1,7 @@
+import React from 'react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { apiRequest, ApiClientError, buildApiUrl, SESSION_EXPIRED_EVENT } from '../utils/apiClient';
 import { employeeApi } from '../employee/services/employeeApi';
 import { hrApi } from '../hr/services/hrApi';
@@ -64,5 +67,66 @@ describe('Phase 3 Centralized Frontend API Client & Dual-Backend Compatibility',
     expect(ceoApi.exportUrl('executive', 'csv')).toContain('/api/ceo/reports/export?kind=executive&format=csv');
     expect(pdoApi.exportUrl('projects', 'html')).toContain('/api/pdo/reports/export?kind=projects&format=html');
     expect(financeApi.exportUrl('payroll', 'csv')).toContain('/api/finance/reports/export?kind=payroll&format=csv');
+  });
+
+  it('retries idempotent GET once on transient 502 while never retrying non-idempotent POST writes', async () => {
+    let getCalls = 0;
+    let postCalls = 0;
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (_input, init) => {
+      const method = (init?.method ?? 'GET').toUpperCase();
+      if (method === 'GET') {
+        getCalls += 1;
+        if (getCalls === 1) {
+          return new Response(JSON.stringify({ message: 'Bad Gateway' }), {
+            status: 502,
+            headers: { 'Content-Type': 'application/json' },
+          });
+        }
+        return new Response(JSON.stringify({ status: 'ok' }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      postCalls += 1;
+      return new Response(JSON.stringify({ message: 'Bad Gateway' }), {
+        status: 502,
+        headers: { 'Content-Type': 'application/json' },
+      });
+    });
+
+    const recovered = await apiRequest<{ status: string }>('/api/health');
+    expect(recovered.status).toBe('ok');
+    expect(getCalls).toBe(2);
+
+    await expect(
+      apiRequest('/api/employee/attendance/start-work', { method: 'POST', body: '{}' }),
+    ).rejects.toMatchObject({ status: 502 });
+    expect(postCalls).toBe(1);
+  });
+
+  it('ErrorBoundary catches runtime component crash without leaking stack details and allows Retry', () => {
+    const silence = vi.spyOn(console, 'error').mockImplementation(() => {});
+    let shouldCrash = true;
+    const MaybeBroken = () => {
+      if (shouldCrash) {
+        throw new Error('postgresql://secret-internal-crash');
+      }
+      return React.createElement('div', null, 'Recovered Workspace');
+    };
+
+    render(
+      React.createElement(
+        ErrorBoundary,
+        { sectionName: 'Test Portal', children: React.createElement(MaybeBroken) },
+      ),
+    );
+
+    expect(screen.getByText(/Unable to render Test Portal/i)).toBeInTheDocument();
+    expect(screen.queryByText(/secret-internal-crash/)).not.toBeInTheDocument();
+
+    shouldCrash = false;
+    fireEvent.click(screen.getByRole('button', { name: /Retry View/i }));
+    expect(screen.getByText('Recovered Workspace')).toBeInTheDocument();
+    silence.mockRestore();
   });
 });

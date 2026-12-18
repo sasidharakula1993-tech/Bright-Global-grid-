@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Bell, ChevronDown, ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, Search, User, X } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { HR_NAV_ITEMS, getHrModuleMeta, type HrModuleId } from './constants/navigation';
 import { hrApi } from './services/hrApi';
 import { HrOverviewRecruitmentModule } from './modules/HrOverviewRecruitmentModule';
@@ -12,6 +13,7 @@ export const HrDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =>
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [overview, setOverview] = useState<Record<string, any> | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<any[]>([]);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -20,8 +22,9 @@ export const HrDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =>
   const loadOverview = async () => {
     try {
       setOverview(await hrApi.getOverview());
-    } catch {
-      // handled in view
+      setOverviewError(null);
+    } catch (err) {
+      setOverviewError((err as Error).message || 'Unable to load HR workspace data.');
     }
   };
 
@@ -170,7 +173,19 @@ export const HrDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =>
           </div>
         </header>
 
-        <main className="bgg-portal-content">{renderWorkspace()}</main>
+        <main className="bgg-portal-content">
+          {overviewError && (
+            <div className="bgg-banner is-error" role="alert" style={{ marginBottom: 14 }}>
+              <span>{overviewError}</span>
+              <button type="button" className="bgg-btn-outline" onClick={() => loadOverview()}>
+                Retry
+              </button>
+            </div>
+          )}
+          <ErrorBoundary key={activeModule} sectionName={meta.label} onReturnHome={() => navigateTo('overview')}>
+            {renderWorkspace()}
+          </ErrorBoundary>
+        </main>
       </div>
     </div>
   );

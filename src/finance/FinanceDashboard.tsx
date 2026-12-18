@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Bell, ChevronDown, ChevronRight, LogOut, Menu, PanelLeftClose, PanelLeftOpen, User, X } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { FINANCE_NAV_ITEMS, getFinanceModuleMeta, type FinanceModuleId } from './constants/navigation';
 import { financeApi } from './services/financeApi';
 import { FinOverviewPayrollModule } from './modules/FinOverviewPayrollModule';
@@ -11,13 +12,15 @@ export const FinanceDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout 
   const [collapsed, setCollapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [overview, setOverview] = useState<Record<string, any> | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
   const [profileOpen, setProfileOpen] = useState(false);
 
   const loadOverview = async () => {
     try {
       setOverview(await financeApi.getOverview());
-    } catch {
-      // handled in view
+      setOverviewError(null);
+    } catch (err) {
+      setOverviewError((err as Error).message || 'Unable to load Finance workspace data.');
     }
   };
 
@@ -131,7 +134,19 @@ export const FinanceDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout 
           </div>
         </header>
 
-        <main className="bgg-workspace">{renderWorkspace()}</main>
+        <main className="bgg-workspace">
+          {overviewError && (
+            <div className="bgg-banner is-error" role="alert" style={{ marginBottom: 14 }}>
+              <span>{overviewError}</span>
+              <button type="button" className="bgg-btn-outline" onClick={() => loadOverview()}>
+                Retry
+              </button>
+            </div>
+          )}
+          <ErrorBoundary key={activeModule} sectionName={meta.label} onReturnHome={() => navigateTo('overview')}>
+            {renderWorkspace()}
+          </ErrorBoundary>
+        </main>
       </div>
     </div>
   );

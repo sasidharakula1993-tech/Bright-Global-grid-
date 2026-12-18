@@ -15,6 +15,7 @@ import {
   X,
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { CEO_NAV_ITEMS, getCeoModuleMeta, type CeoModuleId } from './constants/navigation';
 import { ceoApi } from './services/ceoApi';
 import { CeoOverviewStrategyModule } from './modules/CeoOverviewStrategyModule';
@@ -27,6 +28,7 @@ export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =
   const [mobileOpen, setMobileOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [overview, setOverview] = useState<Record<string, any> | null>(null);
+  const [overviewError, setOverviewError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
   const [searchResults, setSearchResults] = useState<Array<{ kind: string; title: string; subtitle: string; module: string }>>([]);
   const [searchOpen, setSearchOpen] = useState(false);
@@ -36,8 +38,9 @@ export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =
   const loadOverview = async (r = range) => {
     try {
       setOverview(await ceoApi.getOverview(r));
-    } catch {
-      // handled gracefully in views
+      setOverviewError(null);
+    } catch (err) {
+      setOverviewError((err as Error).message || 'Unable to load CEO workspace data.');
     }
   };
 
@@ -305,7 +308,19 @@ export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =
           </div>
         </header>
 
-        <main className="bgg-workspace">{renderWorkspace()}</main>
+        <main className="bgg-workspace">
+          {overviewError && (
+            <div className="bgg-banner is-error" role="alert" style={{ marginBottom: 14 }}>
+              <span>{overviewError}</span>
+              <button type="button" className="bgg-btn-outline" onClick={() => loadOverview(range)}>
+                Retry
+              </button>
+            </div>
+          )}
+          <ErrorBoundary key={activeModule} sectionName={meta.label} onReturnHome={() => navigateTo('overview')}>
+            {renderWorkspace()}
+          </ErrorBoundary>
+        </main>
       </div>
     </div>
   );

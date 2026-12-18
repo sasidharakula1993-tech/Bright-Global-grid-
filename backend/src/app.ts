@@ -8,7 +8,9 @@ import { createHealthRouter } from './routes/healthRoutes.js';
 import { createV1Router, type V1PrismaDependency } from './routes/v1/index.js';
 import type { SupabaseAuthGateway } from './services/supabaseAuthClient.js';
 import { errorHandler } from './middleware/errorHandler.js';
-import { NotFoundError } from './utils/errors.js';
+import { requestContextMiddleware } from './middleware/requestLogger.js';
+import { isAllowedOrigin } from './utils/dto.js';
+import { ForbiddenError, NotFoundError } from './utils/errors.js';
 
 export interface CreateAppDeps {
   env: AppEnv;
@@ -25,15 +27,16 @@ export function createApp({ env, prisma, authRateLimiter, supabaseGateway }: Cre
 
   app.disable('x-powered-by');
   app.set('trust proxy', 1);
+  app.use(requestContextMiddleware);
   app.use(helmet());
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin)) {
+        if (isAllowedOrigin(origin, allowedOrigins)) {
           callback(null, true);
           return;
         }
-        callback(new Error(`CORS policy denied origin: ${origin}`));
+        callback(new ForbiddenError(`CORS policy denied origin: ${origin}`));
       },
       credentials: true,
     }),
@@ -44,6 +47,7 @@ export function createApp({ env, prisma, authRateLimiter, supabaseGateway }: Cre
       max: 300,
       standardHeaders: true,
       legacyHeaders: false,
+      skip: (req) => req.path === '/api/health' || req.path === '/api/v1/health',
       message: {
         success: false,
         message: 'Too many requests, please retry later.',

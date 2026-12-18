@@ -29,10 +29,21 @@ export class ApiClientError extends Error {
 export interface ApiRequestOptions extends RequestInit {
   timeoutMs?: number;
   skipAuthExpiredEvent?: boolean;
+  retries?: number;
 }
 
-export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
-  const { timeoutMs = 35000, skipAuthExpiredEvent = false, signal: callerSignal, headers, ...rest } = options;
+const TRANSIENT_HTTP_STATUSES = new Set([502, 504]);
+
+function isIdempotentMethod(method?: string): boolean {
+  const upper = (method ?? 'GET').trim().toUpperCase();
+  return upper === 'GET' || upper === 'HEAD';
+}
+
+async function singleFetchAttempt<T>(
+  path: string,
+  options: ApiRequestOptions,
+): Promise<T> {
+  const { timeoutMs = 35000, skipAuthExpiredEvent = false, signal: callerSignal, headers, retries: _r, ...rest } = options;
 
   const controller = new AbortController();
   let timedOut = false;
@@ -71,7 +82,9 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
       const msg =
         (data as { message?: string; error?: { message?: string; code?: string } } | null)?.message ||
         (data as { error?: { message?: string } } | null)?.error?.message ||
-        `Request failed (${response.status})`;
+        (TRANSIENT_HTTP_STATUSES.has(response.status)
+          ? `Service temporarily unavailable (HTTP ${response.status}). Please retry in a moment.`
+          : `Request failed (${response.status})`);
       const code = (data as { error?: { code?: string } } | null)?.error?.code;
 
       if (response.status === 401 && !skipAuthExpiredEvent && !path.startsWith('/api/auth/login') && typeof window !== 'undefined') {
@@ -89,5 +102,36 @@ export async function apiRequest<T>(path: string, options: ApiRequestOptions = {
     throw err;
   } finally {
     if (timer) clearTimeout(timer);
+  }
+}
+
+export async function apiRequest<T>(path: string, options: ApiRequestOptions = {}): Promise<T> {
+  const maxRetries =
+    typeof options.retries === 'number'
+      ? Math.max(0, Math.min(2, options.retries))
+      : isIdempotentMethod(options.method)
+        ? 1
+        : 0;
+
+  let attempt = 0;
+  while (true) {
+    try {
+      return await singleFetchAttempt<T>(path, options);
+    } catch (err) {
+      const isAbortOrCallerAbort =
+        Boolean(options.signal?.aborted) ||
+        (err instanceof DOMException && err.name === 'AbortError');
+      const isRetryableHttp =
+        err instanceof ApiClientError && TRANSIENT_HTTP_STATUSES.has(err.status);
+      const isTransientNetwork =
+        !(err instanceof ApiClientError) && err instanceof TypeError;
+
+      if (attempt >= maxRetries || isAbortOrCallerAbort || (!isRetryableHttp && !isTransientNetwork)) {
+        throw err;
+      }
+
+      attempt += 1;
+      await new Promise((resolve) => setTimeout(resolve, 400 * attempt));
+    }
   }
 }

@@ -108,6 +108,16 @@ export function toLowerRole(role: string): string {
   return role.trim().toLowerCase().replace(/[\s-]+/g, '_');
 }
 
+const VERCEL_PROJECT_PREVIEW_RE = /^https:\/\/bright-global-grid(?:-[a-z0-9-]+)?\.vercel\.app$/i;
+
+export function isAllowedOrigin(origin: string | undefined, allowedOrigins: string[]): boolean {
+  if (!origin) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  if (process.env.VERCEL_URL && origin === `https://${process.env.VERCEL_URL}`) return true;
+  if (VERCEL_PROJECT_PREVIEW_RE.test(origin)) return true;
+  return false;
+}
+
 const ENUM_DISPLAY_OVERRIDES: Record<string, string> = {
   WORK_FROM_HOME: 'Work From Home',
   IN_PROGRESS: 'In Progress',

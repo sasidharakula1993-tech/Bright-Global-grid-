@@ -1,5 +1,8 @@
 // Bundled ESM Serverless Entrypoint for Vercel Functions
 
+// backend/api/index.ts
+import crypto12 from "node:crypto";
+
 // backend/src/config/env.ts
 import { z } from "zod";
 var postgresUriSchema = z.string().min(1, "PostgreSQL connection string is required").refine((val) => val.startsWith("postgres://") || val.startsWith("postgresql://"), {
@@ -32,19 +35,177 @@ function loadEnv(source = process.env) {
 
 // backend/src/config/prisma.ts
 import { PrismaClient } from "@prisma/client";
-var singletonClient = null;
+
+// backend/src/middleware/requestLogger.ts
+import crypto from "node:crypto";
+var SENSITIVE_PATTERNS = [
+  [/postgres(?:ql)?:\/\/[^\s'"]+/gi, "postgresql://[REDACTED]"],
+  [/Bearer\s+[A-Za-z0-9\-._~+/]+=*/gi, "Bearer [REDACTED]"],
+  [/eyJ[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+\.[A-Za-z0-9\-_]+/g, "[JWT_REDACTED]"],
+  [/(password|secret|token|apikey|cookie)\s*[:=]\s*[^\s,;]+/gi, "$1=[REDACTED]"]
+];
+function sanitizeLogText(input) {
+  const raw = input instanceof Error ? input.message : String(input ?? "Unknown error");
+  let clean = raw.slice(0, 400);
+  for (const [pattern, replacement] of SENSITIVE_PATTERNS) {
+    clean = clean.replace(pattern, replacement);
+  }
+  return clean;
+}
+var diagnostics = {
+  startedAtMs: Date.now(),
+  totalRequests: 0,
+  serverErrors5xx: 0,
+  dbUnavailable503: 0,
+  slowRequests: 0,
+  errorCategories: {}
+};
+function recordDiagnosticError(category, statusCode) {
+  if (statusCode >= 500) {
+    diagnostics.serverErrors5xx += 1;
+  }
+  if (statusCode === 503) {
+    diagnostics.dbUnavailable503 += 1;
+  }
+  diagnostics.errorCategories[category] = (diagnostics.errorCategories[category] ?? 0) + 1;
+}
+function getDiagnosticsSnapshot() {
+  return {
+    uptimeSeconds: Math.floor((Date.now() - diagnostics.startedAtMs) / 1e3),
+    totalRequests: diagnostics.totalRequests,
+    serverErrors5xx: diagnostics.serverErrors5xx,
+    dbUnavailable503: diagnostics.dbUnavailable503,
+    slowRequests: diagnostics.slowRequests,
+    errorCategories: { ...diagnostics.errorCategories }
+  };
+}
+function emitStructuredErrorLog(entry) {
+  if (process.env.NODE_ENV === "test") return;
+  console.error(
+    JSON.stringify({
+      timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+      level: entry.statusCode >= 500 ? "error" : "warn",
+      service: "bright-grid-global-api",
+      requestId: entry.requestId,
+      method: entry.method,
+      endpoint: entry.path,
+      status: entry.statusCode,
+      durationMs: entry.durationMs ?? null,
+      errorCategory: entry.errorCategory,
+      message: sanitizeLogText(entry.message)
+    })
+  );
+}
+function requestContextMiddleware(req, res, next) {
+  const incomingId = typeof req.headers["x-request-id"] === "string" && req.headers["x-request-id"].trim() ? req.headers["x-request-id"].trim().slice(0, 64) : crypto.randomUUID();
+  req.requestId = incomingId;
+  res.setHeader("X-Request-Id", incomingId);
+  const startedAt = Date.now();
+  diagnostics.totalRequests += 1;
+  res.on("finish", () => {
+    const durationMs = Date.now() - startedAt;
+    if (durationMs >= 1500) {
+      diagnostics.slowRequests += 1;
+      if (process.env.NODE_ENV !== "test") {
+        console.warn(
+          JSON.stringify({
+            timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+            level: "warn",
+            service: "bright-grid-global-api",
+            requestId: incomingId,
+            method: req.method,
+            endpoint: req.path,
+            status: res.statusCode,
+            durationMs,
+            errorCategory: "SLOW_REQUEST"
+          })
+        );
+      }
+    }
+  });
+  next();
+}
+
+// backend/src/config/prisma.ts
+var TRANSIENT_PRISMA_CODES = /* @__PURE__ */ new Set([
+  "P1001",
+  // Can't reach database server
+  "P1002",
+  // Database server timed out
+  "P1008",
+  // Operations timed out
+  "P1017",
+  // Server has closed the connection
+  "P2024",
+  // Timed out fetching a new connection from the connection pool
+  "P2028"
+  // Transaction API error / timeout
+]);
+function isTransientDatabaseError(err) {
+  if (!err || typeof err !== "object") return false;
+  const candidate = err;
+  const code = typeof candidate.code === "string" ? candidate.code : "";
+  const name = typeof candidate.name === "string" ? candidate.name : "";
+  const message = typeof candidate.message === "string" ? candidate.message.toLowerCase() : "";
+  if (TRANSIENT_PRISMA_CODES.has(code)) return true;
+  if (name === "PrismaClientInitializationError" || name === "PrismaClientRustPanicError") {
+    return true;
+  }
+  return message.includes("timed out fetching a new connection") || message.includes("unable to start a transaction") || message.includes("can't reach database server") || message.includes("server has closed the connection") || message.includes("econnreset") || message.includes("etimedout");
+}
+function buildRuntimeDatabaseUrl(rawUrl) {
+  if (!rawUrl || !rawUrl.includes(":6543")) return rawUrl;
+  try {
+    const parsed = new URL(rawUrl);
+    if (!parsed.searchParams.has("pgbouncer")) parsed.searchParams.set("pgbouncer", "true");
+    if (!parsed.searchParams.has("connection_limit")) parsed.searchParams.set("connection_limit", "10");
+    if (!parsed.searchParams.has("pool_timeout")) parsed.searchParams.set("pool_timeout", "20");
+    if (!parsed.searchParams.has("connect_timeout")) parsed.searchParams.set("connect_timeout", "15");
+    return parsed.toString();
+  } catch {
+    return rawUrl;
+  }
+}
 function getPrismaClient() {
-  if (!singletonClient) {
-    singletonClient = new PrismaClient({
-      log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"]
+  if (!globalThis.__bggPrismaClient) {
+    const runtimeUrl = buildRuntimeDatabaseUrl(process.env.DATABASE_URL);
+    globalThis.__bggPrismaClient = new PrismaClient({
+      ...runtimeUrl ? { datasources: { db: { url: runtimeUrl } } } : {},
+      log: process.env.NODE_ENV === "development" ? ["warn", "error"] : ["error"],
+      transactionOptions: {
+        maxWait: 1e4,
+        timeout: 15e3
+      }
     });
   }
-  return singletonClient;
+  return globalThis.__bggPrismaClient;
 }
-async function checkDatabaseConnectivity(client) {
+async function withDbReadRetry(operation, maxAttempts = 2) {
+  let lastError;
+  for (let attempt = 1; attempt <= maxAttempts; attempt += 1) {
+    try {
+      return await operation();
+    } catch (err) {
+      lastError = err;
+      if (!isTransientDatabaseError(err) || attempt >= maxAttempts) {
+        throw err;
+      }
+      const jitterMs = 120 * attempt + Math.floor(Math.random() * 80);
+      await new Promise((resolve) => setTimeout(resolve, jitterMs));
+    }
+  }
+  throw lastError;
+}
+async function checkDatabaseConnectivity(client, timeoutMs = 4500) {
   const start = Date.now();
+  let timer;
   try {
-    await client.$queryRaw`SELECT 1`;
+    await Promise.race([
+      client.$queryRaw`SELECT 1`,
+      new Promise((_, reject) => {
+        timer = setTimeout(() => reject(new Error("Database health check timed out")), timeoutMs);
+      })
+    ]);
     return {
       connected: true,
       latencyMs: Date.now() - start
@@ -53,8 +214,10 @@ async function checkDatabaseConnectivity(client) {
     return {
       connected: false,
       latencyMs: Date.now() - start,
-      error: err instanceof Error ? err.message : "Database connection check failed"
+      error: sanitizeLogText(err)
     };
+  } finally {
+    if (timer) clearTimeout(timer);
   }
 }
 
@@ -69,21 +232,30 @@ import rateLimit2 from "express-rate-limit";
 import { Router } from "express";
 function createHealthRouter(prisma) {
   const router = Router();
-  router.get("/", async (_req, res) => {
+  router.get("/", async (req, res) => {
     const dbCheck = await checkDatabaseConnectivity(prisma);
+    const metrics = getDiagnosticsSnapshot();
     if (!dbCheck.connected) {
       res.status(503).json({
         success: false,
         message: "Backend is running, but PostgreSQL database connectivity failed.",
+        requestId: req.requestId,
         data: {
           service: "Bright Grid Global Enterprise API",
           status: "degraded",
           database: "disconnected",
-          latencyMs: dbCheck.latencyMs
+          latencyMs: dbCheck.latencyMs,
+          uptimeSeconds: metrics.uptimeSeconds,
+          metrics: {
+            totalRequests: metrics.totalRequests,
+            serverErrors5xx: metrics.serverErrors5xx,
+            dbUnavailable503: metrics.dbUnavailable503,
+            slowRequests: metrics.slowRequests
+          }
         },
         error: {
           code: "DATABASE_UNAVAILABLE",
-          details: dbCheck.error
+          details: "PostgreSQL health probe failed"
         }
       });
       return;
@@ -91,11 +263,19 @@ function createHealthRouter(prisma) {
     res.status(200).json({
       success: true,
       message: "Backend and PostgreSQL database are healthy.",
+      requestId: req.requestId,
       data: {
         service: "Bright Grid Global Enterprise API",
         status: "ok",
         database: "connected",
         latencyMs: dbCheck.latencyMs,
+        uptimeSeconds: metrics.uptimeSeconds,
+        metrics: {
+          totalRequests: metrics.totalRequests,
+          serverErrors5xx: metrics.serverErrors5xx,
+          dbUnavailable503: metrics.dbUnavailable503,
+          slowRequests: metrics.slowRequests
+        },
         timestamp: (/* @__PURE__ */ new Date()).toISOString()
       }
     });
@@ -107,7 +287,7 @@ function createHealthRouter(prisma) {
 import { Router as Router15 } from "express";
 
 // backend/src/middleware/auth.ts
-import crypto from "node:crypto";
+import crypto2 from "node:crypto";
 import jwt from "jsonwebtoken";
 
 // backend/src/utils/dto.ts
@@ -192,6 +372,14 @@ function toUpperRole(role) {
 }
 function toLowerRole(role) {
   return role.trim().toLowerCase().replace(/[\s-]+/g, "_");
+}
+var VERCEL_PROJECT_PREVIEW_RE = /^https:\/\/bright-global-grid(?:-[a-z0-9-]+)?\.vercel\.app$/i;
+function isAllowedOrigin(origin, allowedOrigins) {
+  if (!origin) return true;
+  if (allowedOrigins.includes(origin)) return true;
+  if (process.env.VERCEL_URL && origin === `https://${process.env.VERCEL_URL}`) return true;
+  if (VERCEL_PROJECT_PREVIEW_RE.test(origin)) return true;
+  return false;
 }
 var ENUM_DISPLAY_OVERRIDES = {
   WORK_FROM_HOME: "Work From Home",
@@ -492,7 +680,7 @@ var ConflictError = class extends AppError {
 
 // backend/src/middleware/auth.ts
 function hashJwtToken(token) {
-  return crypto.createHash("sha256").update(token).digest("hex");
+  return crypto2.createHash("sha256").update(token).digest("hex");
 }
 function extractOriginFromReferer(referer) {
   if (!referer) return null;
@@ -612,11 +800,11 @@ function createAuthMiddleware(options) {
       const refererOrigin = extractOriginFromReferer(
         typeof req.headers.referer === "string" ? req.headers.referer : void 0
       );
-      if (origin && !options.allowedOrigins.includes(origin)) {
+      if (origin && !isAllowedOrigin(origin, options.allowedOrigins)) {
         next(new ForbiddenError("CSRF origin verification failed."));
         return;
       }
-      if (!origin && refererOrigin && !options.allowedOrigins.includes(refererOrigin)) {
+      if (!origin && refererOrigin && !isAllowedOrigin(refererOrigin, options.allowedOrigins)) {
         next(new ForbiddenError("CSRF referer verification failed."));
         return;
       }
@@ -765,11 +953,27 @@ function createSupabaseAuthGateway(env) {
   if (!env.SUPABASE_URL || !env.SUPABASE_ANON_KEY || !env.SUPABASE_SERVICE_ROLE_KEY) {
     return null;
   }
+  const timedFetch = async (input, init) => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12e3);
+    if (init?.signal) {
+      if (init.signal.aborted) controller.abort();
+      else init.signal.addEventListener("abort", () => controller.abort(), { once: true });
+    }
+    try {
+      return await fetch(input, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
   const clientOptions = {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
       detectSessionInUrl: false
+    },
+    global: {
+      fetch: timedFetch
     }
   };
   const publicClient = createClient(env.SUPABASE_URL, env.SUPABASE_ANON_KEY, clientOptions);
@@ -777,19 +981,30 @@ function createSupabaseAuthGateway(env) {
   return {
     enabled: true,
     async signInWithPassword(email, password) {
-      const { data, error } = await publicClient.auth.signInWithPassword({ email, password });
-      if (error || !data.user) {
-        return { user: null, errorMessage: error?.message ?? "Invalid Supabase credentials." };
+      try {
+        const { data, error } = await publicClient.auth.signInWithPassword({ email, password });
+        if (error || !data.user) {
+          return { user: null, errorMessage: error?.message ?? "Invalid Supabase credentials." };
+        }
+        return {
+          user: mapSupabaseUser(data.user),
+          accessToken: data.session?.access_token
+        };
+      } catch (err) {
+        return {
+          user: null,
+          errorMessage: err instanceof Error ? err.message : "Supabase authentication request failed."
+        };
       }
-      return {
-        user: mapSupabaseUser(data.user),
-        accessToken: data.session?.access_token
-      };
     },
     async getUser(accessToken) {
-      const { data, error } = await publicClient.auth.getUser(accessToken);
-      if (error || !data.user) return null;
-      return mapSupabaseUser(data.user);
+      try {
+        const { data, error } = await publicClient.auth.getUser(accessToken);
+        if (error || !data.user) return null;
+        return mapSupabaseUser(data.user);
+      } catch {
+        return null;
+      }
     },
     async createUser(input) {
       const { data, error } = await adminClient.auth.admin.createUser({
@@ -951,7 +1166,7 @@ async function writeAuditLog(prisma, params) {
 import { z as z3 } from "zod";
 
 // backend/src/utils/password.ts
-import crypto2 from "node:crypto";
+import crypto3 from "node:crypto";
 import { hash as argon2Hash, verify as argon2Verify, Algorithm } from "@node-rs/argon2";
 var LEGACY_SCRYPT_PREFIX = "$legacy-scrypt$";
 async function hashPasswordArgon2id(plainPassword) {
@@ -973,9 +1188,9 @@ async function verifyAndUpgradePassword(plainPassword, storedHash) {
       return { valid: false, needsUpgradeToArgon2id: false };
     }
     const [saltHex, expectedHex] = parts;
-    const derived = crypto2.scryptSync(plainPassword, saltHex, 64);
+    const derived = crypto3.scryptSync(plainPassword, saltHex, 64);
     const expected = Buffer.from(expectedHex, "hex");
-    if (derived.length !== expected.length || !crypto2.timingSafeEqual(derived, expected)) {
+    if (derived.length !== expected.length || !crypto3.timingSafeEqual(derived, expected)) {
       return { valid: false, needsUpgradeToArgon2id: false };
     }
     const upgradedHash = await hashPasswordArgon2id(plainPassword);
@@ -1515,7 +1730,7 @@ function createAuthRateLimiter(options = {}) {
 }
 
 // backend/src/services/authService.ts
-import crypto3 from "node:crypto";
+import crypto4 from "node:crypto";
 import jwt2 from "jsonwebtoken";
 function createAuthService(prismaClient, config) {
   const prisma = prismaClient;
@@ -1664,7 +1879,7 @@ function createAuthService(prismaClient, config) {
     }
     const rememberMe = Boolean(input.rememberMe);
     const ttlMs = rememberMe ? 7 * 24 * 60 * 60 * 1e3 : 12 * 60 * 60 * 1e3;
-    const sessionId = crypto3.randomUUID();
+    const sessionId = crypto4.randomUUID();
     const expiresIn = rememberMe ? "7d" : config.jwtExpiresIn;
     const token = jwt2.sign(
       {
@@ -2056,7 +2271,7 @@ function createAuthRouter({
 }
 
 // backend/src/routes/v1/ceoRoutes.ts
-import crypto4 from "node:crypto";
+import crypto5 from "node:crypto";
 import { Router as Router4 } from "express";
 import { z as z6 } from "zod";
 
@@ -2336,14 +2551,50 @@ function createCeoRouter(prisma, authMiddleware) {
         projects,
         todayAttendance,
         revEntries,
-        custInvoices,
+        custInvoices
+      ] = await withDbReadRetry(
+        () => Promise.all([
+          prisma.employee.findUnique({ where: { id: empId }, include: { department: { select: { name: true, code: true } } } }),
+          prisma.employee.count({ where: { employmentStatus: "ACTIVE" } }),
+          prisma.department.count(),
+          prisma.project.findMany({ select: { id: true, status: true, departmentId: true } }),
+          prisma.attendanceRecord.findMany({ where: { attendanceDate: today }, distinct: ["employeeId"], select: { employeeId: true } }),
+          prisma.financeRevenueEntry.aggregate({
+            where: cutoff ? { recordedDate: { gte: cutoff } } : void 0,
+            _sum: { amountUsd: true }
+          }),
+          prisma.financeInvoice.aggregate({
+            where: { invoiceType: "Customer", status: "Paid", ...cutoff ? { issueDate: { gte: cutoff } } : {} },
+            _sum: { totalUsd: true }
+          })
+        ])
+      );
+      const [
         vendorInvoices,
         approvedExpenses,
         deptDetails,
         pendingProposals,
         pendingPdoReqs,
         pendingDeptBudgets,
-        pendingEsc,
+        pendingEsc
+      ] = await withDbReadRetry(
+        () => Promise.all([
+          prisma.financeInvoice.aggregate({
+            where: { invoiceType: "Vendor", status: "Paid", ...cutoff ? { issueDate: { gte: cutoff } } : {} },
+            _sum: { totalUsd: true }
+          }),
+          prisma.expense.aggregate({
+            where: { status: { in: ["APPROVED", "PAID"] }, ...cutoff ? { expenseDate: { gte: /* @__PURE__ */ new Date(`${cutoff}T00:00:00Z`) } } : {} },
+            _sum: { amount: true }
+          }),
+          prisma.departmentDetail.findMany(),
+          prisma.projectProposal.count({ where: { status: "Submitted for Approval" } }),
+          prisma.pdoBudgetRequest.count({ where: { status: "Pending Approval" } }),
+          prisma.departmentBudgetRequest.count({ where: { status: { startsWith: "Pending" } } }),
+          prisma.managerEscalation.count({ where: { status: { notIn: ["Resolved", "Closed"] } } })
+        ])
+      );
+      const [
         strategicGoalsOnTrack,
         criticalIssuesOpen,
         tasks,
@@ -2351,41 +2602,17 @@ function createCeoRouter(prisma, authMiddleware) {
         recentAudit,
         recentDecisions,
         notifications
-      ] = await Promise.all([
-        prisma.employee.findUnique({ where: { id: empId }, include: { department: { select: { name: true, code: true } } } }),
-        prisma.employee.count({ where: { employmentStatus: "ACTIVE" } }),
-        prisma.department.count(),
-        prisma.project.findMany({ select: { id: true, status: true, departmentId: true } }),
-        prisma.attendanceRecord.findMany({ where: { attendanceDate: today }, distinct: ["employeeId"], select: { employeeId: true } }),
-        prisma.financeRevenueEntry.aggregate({
-          where: cutoff ? { recordedDate: { gte: cutoff } } : void 0,
-          _sum: { amountUsd: true }
-        }),
-        prisma.financeInvoice.aggregate({
-          where: { invoiceType: "Customer", status: "Paid", ...cutoff ? { issueDate: { gte: cutoff } } : {} },
-          _sum: { totalUsd: true }
-        }),
-        prisma.financeInvoice.aggregate({
-          where: { invoiceType: "Vendor", status: "Paid", ...cutoff ? { issueDate: { gte: cutoff } } : {} },
-          _sum: { totalUsd: true }
-        }),
-        prisma.expense.aggregate({
-          where: { status: { in: ["APPROVED", "PAID"] }, ...cutoff ? { expenseDate: { gte: /* @__PURE__ */ new Date(`${cutoff}T00:00:00Z`) } } : {} },
-          _sum: { amount: true }
-        }),
-        prisma.departmentDetail.findMany(),
-        prisma.projectProposal.count({ where: { status: "Submitted for Approval" } }),
-        prisma.pdoBudgetRequest.count({ where: { status: "Pending Approval" } }),
-        prisma.departmentBudgetRequest.count({ where: { status: { startsWith: "Pending" } } }),
-        prisma.managerEscalation.count({ where: { status: { notIn: ["Resolved", "Closed"] } } }),
-        prisma.ceoStrategicGoal.count({ where: { status: "On Track" } }),
-        prisma.teamIssue.count({ where: { status: { notIn: ["Resolved", "Closed"] } } }),
-        prisma.task.findMany({ select: { departmentId: true, status: true } }),
-        prisma.department.findMany({ orderBy: { name: "asc" }, include: { departmentDetail: true, employees: { where: { employmentStatus: "ACTIVE" }, select: { id: true } } } }),
-        prisma.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 6, select: { action: true, entityType: true, entityId: true, createdAt: true } }),
-        prisma.ceoExecutiveDecision.findMany({ orderBy: { createdAt: "desc" }, take: 5, select: { entityType: true, entityId: true, decision: true, decidedByName: true, createdAt: true } }),
-        prisma.notification.findMany({ where: { employeeId: empId }, orderBy: { createdAt: "desc" }, take: 10 })
-      ]);
+      ] = await withDbReadRetry(
+        () => Promise.all([
+          prisma.ceoStrategicGoal.count({ where: { status: "On Track" } }),
+          prisma.teamIssue.count({ where: { status: { notIn: ["Resolved", "Closed"] } } }),
+          prisma.task.findMany({ select: { departmentId: true, status: true } }),
+          prisma.department.findMany({ orderBy: { name: "asc" }, include: { departmentDetail: true, employees: { where: { employmentStatus: "ACTIVE" }, select: { id: true } } } }),
+          prisma.auditLog.findMany({ orderBy: { createdAt: "desc" }, take: 6, select: { action: true, entityType: true, entityId: true, createdAt: true } }),
+          prisma.ceoExecutiveDecision.findMany({ orderBy: { createdAt: "desc" }, take: 5, select: { entityType: true, entityId: true, decision: true, decidedByName: true, createdAt: true } }),
+          prisma.notification.findMany({ where: { employeeId: empId }, orderBy: { createdAt: "desc" }, take: 10 })
+        ])
+      );
       const activeProjects = projects.filter((p) => ["ACTIVE", "PLANNING"].includes(p.status)).length;
       const completedProjects = projects.filter((p) => p.status === "COMPLETED").length;
       const overallAttendancePct = totalEmployees > 0 ? Math.round(todayAttendance.length / totalEmployees * 100) : 0;
@@ -2818,7 +3045,7 @@ function createCeoRouter(prisma, authMiddleware) {
       if (!dept) {
         throw new NotFoundError("Department not found.");
       }
-      const code = `PRJ-EXEC-${crypto4.randomInt(100, 9999)}`;
+      const code = `PRJ-EXEC-${crypto5.randomInt(100, 9999)}`;
       const project = await prisma.$transaction(async (tx) => {
         const created = await tx.project.create({
           data: {
@@ -2951,7 +3178,7 @@ function createCeoRouter(prisma, authMiddleware) {
   router.post("/goals", requirePermission("project.manage"), validateBody(CreateGoalSchema), async (req, res, next) => {
     try {
       const body = req.body;
-      const goalCode = `GOAL-CEO-${crypto4.randomInt(100, 9999)}`;
+      const goalCode = `GOAL-CEO-${crypto5.randomInt(100, 9999)}`;
       const goal = await prisma.ceoStrategicGoal.create({
         data: {
           goalCode,
@@ -4001,7 +4228,7 @@ function createEmployeeAttendanceRouter(prisma, authMiddleware) {
 }
 
 // backend/src/routes/v1/employeeWorkflowRoutes.ts
-import crypto5 from "node:crypto";
+import crypto6 from "node:crypto";
 import { Router as Router6 } from "express";
 import { z as z8 } from "zod";
 var ALLOWED_DOC_EXTENSIONS = /\.(pdf|docx?|xlsx?|csv|png|jpe?g|txt)$/i;
@@ -4661,7 +4888,7 @@ function createEmployeeWorkflowRouter(prisma, authMiddleware) {
         description: z8.string().trim().min(2).max(2e3)
       });
       const body = schema.parse(req.body);
-      const ticketNumber = `IT-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto5.randomInt(1e3, 9999)}`;
+      const ticketNumber = `IT-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto6.randomInt(1e3, 9999)}`;
       const ticket = await prisma.itRequest.create({
         data: { employeeId: empId, ticketNumber, ...body, assignedTeam: "IT Service Desk", status: "Open" }
       });
@@ -4745,7 +4972,7 @@ function createEmployeeWorkflowRouter(prisma, authMiddleware) {
         attachmentName: z8.string().trim().max(200).optional().default("")
       });
       const body = schema.parse(req.body);
-      const ticketNumber = `SUP-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto5.randomInt(1e3, 9999)}`;
+      const ticketNumber = `SUP-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto6.randomInt(1e3, 9999)}`;
       const ticket = await prisma.supportTicket.create({
         data: { employeeId: empId, ticketNumber, ...body, status: "Open" }
       });
@@ -4882,49 +5109,61 @@ function createEmployeeRouter(prisma, authMiddleware) {
         monthAttendance,
         recentAttendanceDesc,
         taskRows,
-        activeProjectsCount,
+        activeProjectsCount
+      ] = await withDbReadRetry(
+        () => Promise.all([
+          prisma.employee.findUnique({ where: { id: empId }, include: { department: { select: { name: true, code: true } } } }),
+          prisma.attendanceRecord.findUnique({ where: { employeeId_attendanceDate: { employeeId: empId, attendanceDate: today } } }),
+          prisma.attendanceRecord.findMany({ where: { employeeId: empId, attendanceDate: { startsWith: currentMonthPrefix } }, orderBy: { attendanceDate: "asc" } }),
+          prisma.attendanceRecord.findMany({ where: { employeeId: empId }, orderBy: { attendanceDate: "desc" }, take: 7 }),
+          prisma.task.findMany({ where: { employeeId: empId }, include: { project: { select: { name: true } } }, orderBy: { dueDate: "asc" } }),
+          prisma.projectMember.count({ where: { employeeId: empId, project: { status: "ACTIVE" } } })
+        ])
+      );
+      const [
         upcomingMeetings,
         leaveRows,
         pendingLeaves,
         pendingCorrections,
         pendingExpenses,
-        announcements,
+        announcements
+      ] = await withDbReadRetry(
+        () => Promise.all([
+          prisma.meetingParticipant.findMany({
+            where: { employeeId: empId, meeting: { startDatetime: { gte: today } } },
+            include: { meeting: { select: { id: true, title: true, startDatetime: true, location: true } } },
+            take: 5
+          }),
+          prisma.leaveBalance.findMany({ where: { employeeId: empId, year: currentYear } }),
+          prisma.leaveRequest.count({ where: { employeeId: empId, status: "PENDING" } }),
+          prisma.attendanceCorrection.count({ where: { employeeId: empId, status: "Pending" } }),
+          prisma.expense.count({ where: { employeeId: empId, status: { in: ["SUBMITTED", "UNDER_REVIEW"] } } }),
+          prisma.announcement.findMany({
+            where: { OR: [{ scope: { in: ["Company", "News", "Notice"] } }, ...deptId ? [{ departmentId: deptId }] : []] },
+            orderBy: [{ isPinned: "desc" }, { publishedAt: "desc" }],
+            take: 5
+          })
+        ])
+      );
+      const [
         upcomingEvents,
         notifications,
         recentActivities,
         goals,
         prefs
-      ] = await Promise.all([
-        prisma.employee.findUnique({ where: { id: empId }, include: { department: { select: { name: true, code: true } } } }),
-        prisma.attendanceRecord.findUnique({ where: { employeeId_attendanceDate: { employeeId: empId, attendanceDate: today } } }),
-        prisma.attendanceRecord.findMany({ where: { employeeId: empId, attendanceDate: { startsWith: currentMonthPrefix } }, orderBy: { attendanceDate: "asc" } }),
-        prisma.attendanceRecord.findMany({ where: { employeeId: empId }, orderBy: { attendanceDate: "desc" }, take: 7 }),
-        prisma.task.findMany({ where: { employeeId: empId }, include: { project: { select: { name: true } } }, orderBy: { dueDate: "asc" } }),
-        prisma.projectMember.count({ where: { employeeId: empId, project: { status: "ACTIVE" } } }),
-        prisma.meetingParticipant.findMany({
-          where: { employeeId: empId, meeting: { startDatetime: { gte: today } } },
-          include: { meeting: { select: { id: true, title: true, startDatetime: true, location: true } } },
-          take: 5
-        }),
-        prisma.leaveBalance.findMany({ where: { employeeId: empId, year: currentYear } }),
-        prisma.leaveRequest.count({ where: { employeeId: empId, status: "PENDING" } }),
-        prisma.attendanceCorrection.count({ where: { employeeId: empId, status: "Pending" } }),
-        prisma.expense.count({ where: { employeeId: empId, status: { in: ["SUBMITTED", "UNDER_REVIEW"] } } }),
-        prisma.announcement.findMany({
-          where: { OR: [{ scope: { in: ["Company", "News", "Notice"] } }, ...deptId ? [{ departmentId: deptId }] : []] },
-          orderBy: [{ isPinned: "desc" }, { publishedAt: "desc" }],
-          take: 5
-        }),
-        prisma.calendarEvent.findMany({
-          where: { OR: [{ employeeId: empId }, { isCompanyWide: true }], startDatetime: { gte: today } },
-          orderBy: { startDatetime: "asc" },
-          take: 5
-        }),
-        prisma.notification.findMany({ where: { employeeId: empId }, orderBy: { createdAt: "desc" }, take: 6 }),
-        prisma.auditLog.findMany({ where: { employeeId: empId }, orderBy: { createdAt: "desc" }, take: 8, select: { id: true, action: true, entityType: true, createdAt: true } }),
-        prisma.goalOkr.findMany({ where: { employeeId: empId, isDraft: false }, select: { progressPercent: true } }),
-        prisma.dashboardPreference.findUnique({ where: { employeeId: empId } })
-      ]);
+      ] = await withDbReadRetry(
+        () => Promise.all([
+          prisma.calendarEvent.findMany({
+            where: { OR: [{ employeeId: empId }, { isCompanyWide: true }], startDatetime: { gte: today } },
+            orderBy: { startDatetime: "asc" },
+            take: 5
+          }),
+          prisma.notification.findMany({ where: { employeeId: empId }, orderBy: { createdAt: "desc" }, take: 6 }),
+          prisma.auditLog.findMany({ where: { employeeId: empId }, orderBy: { createdAt: "desc" }, take: 8, select: { id: true, action: true, entityType: true, createdAt: true } }),
+          prisma.goalOkr.findMany({ where: { employeeId: empId, isDraft: false }, select: { progressPercent: true } }),
+          prisma.dashboardPreference.findUnique({ where: { employeeId: empId } })
+        ])
+      );
       if (!profile) {
         throw new NotFoundError("Employee profile not found.");
       }
@@ -5620,7 +5859,7 @@ Version: ${doc.version}`
 }
 
 // backend/src/routes/v1/financeRoutes.ts
-import crypto6 from "node:crypto";
+import crypto7 from "node:crypto";
 import { Router as Router8 } from "express";
 import { z as z10 } from "zod";
 var PAYROLL_TRANSITIONS = {
@@ -6130,7 +6369,7 @@ function createFinanceRouter(prisma, authMiddleware) {
     try {
       const actorEmpId = requireEmployeeId(req);
       const body = req.body;
-      const ref = `PMT-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto6.randomInt(1e3, 9999)}`;
+      const ref = `PMT-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto7.randomInt(1e3, 9999)}`;
       const today = (/* @__PURE__ */ new Date()).toISOString().slice(0, 10);
       const payment = await prisma.$transaction(async (tx) => {
         const created = await tx.financePayment.create({
@@ -6249,7 +6488,7 @@ function createFinanceRouter(prisma, authMiddleware) {
   router.post("/vendors", requirePermission("expense.manage"), validateBody(CreateVendorSchema), async (req, res, next) => {
     try {
       const body = req.body;
-      const vendorCode = `VND-${crypto6.randomInt(100, 9999)}`;
+      const vendorCode = `VND-${crypto7.randomInt(100, 9999)}`;
       const vendor = await prisma.financeVendor.create({
         data: { vendorCode, name: body.name, category: body.category, contactEmail: body.contactEmail, taxId: body.taxId, status: "Active" }
       });
@@ -6261,7 +6500,7 @@ function createFinanceRouter(prisma, authMiddleware) {
   router.post("/invoices", requirePermission("expense.manage"), validateBody(CreateInvoiceSchema), async (req, res, next) => {
     try {
       const body = req.body;
-      const invoiceNumber = `INV-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto6.randomInt(1e3, 9999)}`;
+      const invoiceNumber = `INV-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto7.randomInt(1e3, 9999)}`;
       const invoice = await prisma.financeInvoice.create({
         data: {
           invoiceNumber,
@@ -6341,7 +6580,7 @@ function createFinanceRouter(prisma, authMiddleware) {
 }
 
 // backend/src/routes/v1/hrRoutes.ts
-import crypto7 from "node:crypto";
+import crypto8 from "node:crypto";
 import { Router as Router9 } from "express";
 import { z as z11 } from "zod";
 var CANDIDATE_STATUSES = [
@@ -6557,7 +6796,7 @@ function createHrRouter(prisma, authMiddleware, supabaseGateway) {
       if (!dept) throw new NotFoundError("Department not found.");
       const job = await prisma.jobOpening.create({
         data: {
-          jobCode: `JOB-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto7.randomInt(100, 9999)}`,
+          jobCode: `JOB-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto8.randomInt(100, 9999)}`,
           title: body.title,
           departmentId: body.departmentId,
           description: body.description,
@@ -7326,7 +7565,7 @@ import { Router as Router11 } from "express";
 import { z as z13 } from "zod";
 
 // backend/src/routes/v1/managerWorkflowRoutes.ts
-import crypto8 from "node:crypto";
+import crypto9 from "node:crypto";
 import { Router as Router10 } from "express";
 import { z as z12 } from "zod";
 var CreateTeamSchema = z12.object({
@@ -7423,8 +7662,8 @@ function createManagerWorkflowRouter(prisma, authMiddleware) {
       }
       const team = await prisma.team.create({
         data: {
-          id: crypto8.randomUUID(),
-          teamCode: body.teamCode || `TM-${crypto8.randomBytes(3).toString("hex").toUpperCase()}`,
+          id: crypto9.randomUUID(),
+          teamCode: body.teamCode || `TM-${crypto9.randomBytes(3).toString("hex").toUpperCase()}`,
           name: body.name,
           departmentId,
           leaderId: body.leaderEmployeeId,
@@ -7456,7 +7695,7 @@ function createManagerWorkflowRouter(prisma, authMiddleware) {
       if (existing) throw new ConflictError("Employee is already assigned to this team.");
       const member = await prisma.teamMember.create({
         data: {
-          id: crypto8.randomUUID(),
+          id: crypto9.randomUUID(),
           teamId,
           employeeId: body.employeeId,
           roleInTeam: body.roleInTeam,
@@ -7512,7 +7751,7 @@ function createManagerWorkflowRouter(prisma, authMiddleware) {
       const departmentId = resolveDepartmentId(body.departmentId, scope.departmentIds);
       const feedback = await prisma.teamLeaderFeedback.create({
         data: {
-          id: crypto8.randomUUID(),
+          id: crypto9.randomUUID(),
           departmentId,
           teamLeaderEmployeeId: tlId,
           managerEmployeeId: empId,
@@ -7539,8 +7778,8 @@ function createManagerWorkflowRouter(prisma, authMiddleware) {
       const project = await prisma.$transaction(async (tx) => {
         const created = await tx.project.create({
           data: {
-            id: crypto8.randomUUID(),
-            code: body.code || `PRJ-${crypto8.randomBytes(3).toString("hex").toUpperCase()}`,
+            id: crypto9.randomUUID(),
+            code: body.code || `PRJ-${crypto9.randomBytes(3).toString("hex").toUpperCase()}`,
             name: body.name,
             description: body.description,
             departmentId,
@@ -7554,7 +7793,7 @@ function createManagerWorkflowRouter(prisma, authMiddleware) {
         for (const memberId of body.memberEmployeeIds) {
           if (scope.employeeIds.includes(memberId)) {
             await tx.projectMember.create({
-              data: { id: crypto8.randomUUID(), projectId: created.id, employeeId: memberId, roleInProject: "Contributor", responsibilities: "" }
+              data: { id: crypto9.randomUUID(), projectId: created.id, employeeId: memberId, roleInProject: "Contributor", responsibilities: "" }
             });
           }
         }
@@ -7588,8 +7827,8 @@ function createManagerWorkflowRouter(prisma, authMiddleware) {
       const task = await prisma.$transaction(async (tx) => {
         const created = await tx.task.create({
           data: {
-            id: crypto8.randomUUID(),
-            taskCode: `TSK-${crypto8.randomBytes(3).toString("hex").toUpperCase()}`,
+            id: crypto9.randomUUID(),
+            taskCode: `TSK-${crypto9.randomBytes(3).toString("hex").toUpperCase()}`,
             employeeId: body.employeeId,
             projectId: body.projectId ?? null,
             departmentId: assignee.departmentId,
@@ -7607,10 +7846,10 @@ function createManagerWorkflowRouter(prisma, authMiddleware) {
             dueDate: /* @__PURE__ */ new Date(`${body.dueDate}T00:00:00Z`)
           }
         });
-        await tx.taskAssignment.create({ data: { id: crypto8.randomUUID(), taskId: created.id, employeeId: body.employeeId } });
+        await tx.taskAssignment.create({ data: { id: crypto9.randomUUID(), taskId: created.id, employeeId: body.employeeId } });
         await tx.taskActivityLog.create({
           data: {
-            id: crypto8.randomUUID(),
+            id: crypto9.randomUUID(),
             taskId: created.id,
             actorEmployeeId: empId,
             actorName: manager?.fullName ?? "Manager",
@@ -7695,7 +7934,7 @@ function createManagerWorkflowRouter(prisma, authMiddleware) {
           }
           await tx.attendanceAuditLog.create({
             data: {
-              id: crypto8.randomUUID(),
+              id: crypto9.randomUUID(),
               attendanceId: correction.attendanceId,
               employeeId: correction.employeeId,
               action: `MANAGER_CORRECTION_${body.decision.toUpperCase()}`,
@@ -7753,7 +7992,7 @@ function createManagerWorkflowRouter(prisma, authMiddleware) {
           });
           await tx.leaveApproval.create({
             data: {
-              id: crypto8.randomUUID(),
+              id: crypto9.randomUUID(),
               leaveRequestId: id,
               approverId: empId,
               decision: targetStatus,
@@ -7803,7 +8042,7 @@ function createManagerWorkflowRouter(prisma, authMiddleware) {
       const departmentId = resolveDepartmentId(body.departmentId, scope.departmentIds);
       const goal = await prisma.departmentGoal.create({
         data: {
-          id: crypto8.randomUUID(),
+          id: crypto9.randomUUID(),
           departmentId,
           managerEmployeeId: empId,
           title: body.title,
@@ -7829,7 +8068,7 @@ function createManagerWorkflowRouter(prisma, authMiddleware) {
       const mgr = await prisma.employee.findUnique({ where: { id: empId }, select: { fullName: true } });
       const announcement = await prisma.announcement.create({
         data: {
-          id: crypto8.randomUUID(),
+          id: crypto9.randomUUID(),
           title: body.title,
           body: body.body,
           scope: "Department",
@@ -7851,7 +8090,7 @@ function createManagerWorkflowRouter(prisma, authMiddleware) {
       const departmentId = resolveDepartmentId(body.departmentId, scope.departmentIds);
       const request = await prisma.departmentBudgetRequest.create({
         data: {
-          id: crypto8.randomUUID(),
+          id: crypto9.randomUUID(),
           departmentId,
           managerEmployeeId: empId,
           requestType: body.requestType,
@@ -7882,7 +8121,7 @@ function createManagerWorkflowRouter(prisma, authMiddleware) {
       const departmentId = resolveDepartmentId(body.departmentId, scope.departmentIds);
       const escalation = await prisma.managerEscalation.create({
         data: {
-          id: crypto8.randomUUID(),
+          id: crypto9.randomUUID(),
           departmentId,
           managerEmployeeId: empId,
           issueId: body.issueId ?? null,
@@ -8482,7 +8721,7 @@ function createManagerRouter(prisma, authMiddleware) {
 }
 
 // backend/src/routes/v1/pdoRoutes.ts
-import crypto9 from "node:crypto";
+import crypto10 from "node:crypto";
 import { Router as Router12 } from "express";
 import { z as z14 } from "zod";
 var CreateProposalSchema = z14.object({
@@ -8675,7 +8914,7 @@ function createPdoRouter(prisma, authMiddleware) {
       const body = req.body;
       const dept = await prisma.department.findUnique({ where: { id: body.departmentId }, select: { id: true } });
       if (!dept) throw new NotFoundError("Department not found.");
-      const proposalCode = `PROP-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto9.randomInt(100, 9999)}`;
+      const proposalCode = `PROP-${(/* @__PURE__ */ new Date()).getFullYear()}-${crypto10.randomInt(100, 9999)}`;
       const proposal = await prisma.projectProposal.create({
         data: {
           proposalCode,
@@ -8805,7 +9044,7 @@ function createPdoRouter(prisma, authMiddleware) {
       }
       const proj = await prisma.project.findUnique({ where: { id: body.projectId }, select: { departmentId: true } });
       if (!proj) throw new NotFoundError("Project not found.");
-      const taskCode = `TSK-PDO-${crypto9.randomInt(1e3, 9999)}`;
+      const taskCode = `TSK-PDO-${crypto10.randomInt(1e3, 9999)}`;
       const task = await prisma.task.create({
         data: {
           taskCode,
@@ -8940,7 +9179,7 @@ function createPdoRouter(prisma, authMiddleware) {
       const defect = await prisma.pdoDefect.create({
         data: {
           projectId: body.projectId,
-          defectCode: `DEF-${crypto9.randomInt(100, 9999)}`,
+          defectCode: `DEF-${crypto10.randomInt(100, 9999)}`,
           title: body.title,
           severity: body.severity,
           status: "Open",
@@ -9093,7 +9332,7 @@ import { Router as Router14 } from "express";
 import { z as z16 } from "zod";
 
 // backend/src/routes/v1/teamLeaderWorkflowRoutes.ts
-import crypto10 from "node:crypto";
+import crypto11 from "node:crypto";
 import { Router as Router13 } from "express";
 import { z as z15 } from "zod";
 var CreateTeamTaskSchema = z15.object({
@@ -9149,8 +9388,8 @@ function createTeamLeaderWorkflowRouter(prisma, authMiddleware) {
       const task = await prisma.$transaction(async (tx) => {
         const created = await tx.task.create({
           data: {
-            id: crypto10.randomUUID(),
-            taskCode: `TL-${crypto10.randomBytes(3).toString("hex").toUpperCase()}`,
+            id: crypto11.randomUUID(),
+            taskCode: `TL-${crypto11.randomBytes(3).toString("hex").toUpperCase()}`,
             employeeId: body.employeeId,
             projectId: body.projectId ?? null,
             departmentId: primaryTeam.department_id,
@@ -9168,7 +9407,7 @@ function createTeamLeaderWorkflowRouter(prisma, authMiddleware) {
             dueDate: /* @__PURE__ */ new Date(`${body.dueDate}T00:00:00Z`)
           }
         });
-        await tx.taskAssignment.create({ data: { id: crypto10.randomUUID(), taskId: created.id, employeeId: body.employeeId } });
+        await tx.taskAssignment.create({ data: { id: crypto11.randomUUID(), taskId: created.id, employeeId: body.employeeId } });
         await tx.taskTlDetail.create({
           data: {
             taskId: created.id,
@@ -9185,7 +9424,7 @@ function createTeamLeaderWorkflowRouter(prisma, authMiddleware) {
         });
         await tx.taskActivityLog.create({
           data: {
-            id: crypto10.randomUUID(),
+            id: crypto11.randomUUID(),
             taskId: created.id,
             actorEmployeeId: empId,
             actorName: leader?.fullName ?? "Team Leader",
@@ -9223,7 +9462,7 @@ function createTeamLeaderWorkflowRouter(prisma, authMiddleware) {
         });
         await tx.taskReviewHistory.create({
           data: {
-            id: crypto10.randomUUID(),
+            id: crypto11.randomUUID(),
             taskId,
             reviewerEmployeeId: empId,
             reviewerName: leader?.fullName ?? "Team Leader",
@@ -9233,7 +9472,7 @@ function createTeamLeaderWorkflowRouter(prisma, authMiddleware) {
         });
         await tx.taskActivityLog.create({
           data: {
-            id: crypto10.randomUUID(),
+            id: crypto11.randomUUID(),
             taskId,
             actorEmployeeId: empId,
             actorName: leader?.fullName ?? "Team Leader",
@@ -9258,8 +9497,8 @@ function createTeamLeaderWorkflowRouter(prisma, authMiddleware) {
       const project = await prisma.$transaction(async (tx) => {
         const created = await tx.project.create({
           data: {
-            id: crypto10.randomUUID(),
-            code: `TPJ-${crypto10.randomBytes(3).toString("hex").toUpperCase()}`,
+            id: crypto11.randomUUID(),
+            code: `TPJ-${crypto11.randomBytes(3).toString("hex").toUpperCase()}`,
             name: body.name,
             description: body.description,
             departmentId: primaryTeam.department_id,
@@ -9297,7 +9536,7 @@ function createTeamLeaderWorkflowRouter(prisma, authMiddleware) {
       const schema = z15.object({ title: z15.string().trim().min(2).max(180), dueDate: z15.string().regex(/^\d{4}-\d{2}-\d{2}$/), deliverables: z15.string().trim().max(1e3).optional().default("") });
       const body = schema.parse(req.body);
       const milestone = await prisma.projectMilestone.create({
-        data: { id: crypto10.randomUUID(), projectId, title: body.title, dueDate: body.dueDate, status: "Pending", deliverables: body.deliverables }
+        data: { id: crypto11.randomUUID(), projectId, title: body.title, dueDate: body.dueDate, status: "Pending", deliverables: body.deliverables }
       });
       res.status(201).json({ milestone, message: "Milestone added." });
     } catch (err) {
@@ -9415,7 +9654,7 @@ function createTeamLeaderWorkflowRouter(prisma, authMiddleware) {
       const team = resolvePrimaryTeam(scope.teams, body.teamId);
       const goal = await prisma.teamGoal.create({
         data: {
-          id: crypto10.randomUUID(),
+          id: crypto11.randomUUID(),
           teamId: team.id,
           ownerEmployeeId: empId,
           cycle: body.cycle,
@@ -9448,7 +9687,7 @@ function createTeamLeaderWorkflowRouter(prisma, authMiddleware) {
       const team = resolvePrimaryTeam(scope.teams, body.teamId);
       const issue = await prisma.teamIssue.create({
         data: {
-          id: crypto10.randomUUID(),
+          id: crypto11.randomUUID(),
           teamId: team.id,
           issueType: body.issueType,
           title: body.title,
@@ -9481,7 +9720,7 @@ function createTeamLeaderWorkflowRouter(prisma, authMiddleware) {
       const team = resolvePrimaryTeam(scope.teams, body.teamId);
       const escalation = await prisma.teamEscalation.create({
         data: {
-          id: crypto10.randomUUID(),
+          id: crypto11.randomUUID(),
           teamId: team.id,
           submittedByEmployeeId: empId,
           category: body.category,
@@ -9515,7 +9754,7 @@ function createTeamLeaderWorkflowRouter(prisma, authMiddleware) {
       const team = resolvePrimaryTeam(scope.teams, body.teamId);
       const report = await prisma.teamReport.create({
         data: {
-          id: crypto10.randomUUID(),
+          id: crypto11.randomUUID(),
           teamId: team.id,
           submittedByEmployeeId: empId,
           reportType: body.reportType,
@@ -10214,11 +10453,24 @@ function createV1Router(depsOrPrisma) {
 
 // backend/src/middleware/errorHandler.ts
 import { ZodError } from "zod";
-function errorHandler(err, _req, res, _next) {
+function errorHandler(err, req, res, _next) {
+  const requestId = req.requestId ?? "unknown";
   if (err instanceof AppError) {
+    recordDiagnosticError(err.code, err.statusCode);
+    if (err.statusCode >= 500) {
+      emitStructuredErrorLog({
+        requestId,
+        method: req.method,
+        path: req.path,
+        statusCode: err.statusCode,
+        errorCategory: err.code,
+        message: err.message
+      });
+    }
     res.status(err.statusCode).json({
       success: false,
       message: err.message,
+      requestId,
       error: {
         code: err.code,
         ...err.details !== void 0 ? { details: err.details } : {}
@@ -10227,9 +10479,11 @@ function errorHandler(err, _req, res, _next) {
     return;
   }
   if (err instanceof ZodError) {
+    recordDiagnosticError("VALIDATION_ERROR", 422);
     res.status(422).json({
       success: false,
       message: "Validation failed",
+      requestId,
       error: {
         code: "VALIDATION_ERROR",
         details: err.issues.map((i) => ({ path: i.path.join("."), message: i.message }))
@@ -10237,37 +10491,101 @@ function errorHandler(err, _req, res, _next) {
     });
     return;
   }
-  const prismaCode = err?.code;
+  const candidate = err && typeof err === "object" ? err : {};
+  if (candidate.type === "entity.parse.failed" || err instanceof SyntaxError && candidate.status === 400) {
+    recordDiagnosticError("INVALID_JSON", 400);
+    res.status(400).json({
+      success: false,
+      message: "Malformed JSON request body.",
+      requestId,
+      error: { code: "INVALID_JSON" }
+    });
+    return;
+  }
+  if (candidate.type === "entity.too.large" || candidate.status === 413 || candidate.statusCode === 413) {
+    recordDiagnosticError("PAYLOAD_TOO_LARGE", 413);
+    res.status(413).json({
+      success: false,
+      message: "Request payload exceeds maximum allowed size.",
+      requestId,
+      error: { code: "PAYLOAD_TOO_LARGE" }
+    });
+    return;
+  }
+  const prismaCode = candidate.code;
   if (prismaCode === "P2002") {
+    recordDiagnosticError("UNIQUE_CONSTRAINT_VIOLATION", 409);
     res.status(409).json({
       success: false,
       message: "A record with this unique field already exists",
+      requestId,
       error: { code: "UNIQUE_CONSTRAINT_VIOLATION" }
     });
     return;
   }
   if (prismaCode === "P2025") {
+    recordDiagnosticError("RECORD_NOT_FOUND", 404);
     res.status(404).json({
       success: false,
       message: "Requested record was not found",
+      requestId,
       error: { code: "RECORD_NOT_FOUND" }
     });
     return;
   }
   if (prismaCode === "P2003") {
+    recordDiagnosticError("FOREIGN_KEY_VIOLATION", 400);
     res.status(400).json({
       success: false,
       message: "Invalid relational reference supplied",
+      requestId,
       error: { code: "FOREIGN_KEY_VIOLATION" }
     });
     return;
   }
-  if (process.env.NODE_ENV !== "test") {
-    console.error("[Bright Grid Global API Error]", err);
+  if (prismaCode === "P2000" || prismaCode === "P2023") {
+    recordDiagnosticError("INVALID_INPUT", 400);
+    res.status(400).json({
+      success: false,
+      message: "Invalid identifier or input format.",
+      requestId,
+      error: { code: "INVALID_INPUT" }
+    });
+    return;
   }
+  if (isTransientDatabaseError(err)) {
+    const category = prismaCode ? `DATABASE_${prismaCode}` : "DATABASE_UNAVAILABLE";
+    recordDiagnosticError(category, 503);
+    emitStructuredErrorLog({
+      requestId,
+      method: req.method,
+      path: req.path,
+      statusCode: 503,
+      errorCategory: category,
+      message: sanitizeLogText(err)
+    });
+    res.setHeader("Retry-After", "2");
+    res.status(503).json({
+      success: false,
+      message: "Database service is temporarily busy or unavailable. Please retry in a moment.",
+      requestId,
+      error: { code: "DATABASE_UNAVAILABLE" }
+    });
+    return;
+  }
+  recordDiagnosticError("INTERNAL_SERVER_ERROR", 500);
+  emitStructuredErrorLog({
+    requestId,
+    method: req.method,
+    path: req.path,
+    statusCode: 500,
+    errorCategory: prismaCode ? `UNHANDLED_${prismaCode}` : "INTERNAL_SERVER_ERROR",
+    message: sanitizeLogText(err)
+  });
   res.status(500).json({
     success: false,
     message: "Internal server error",
+    requestId,
     error: { code: "INTERNAL_SERVER_ERROR" }
   });
 }
@@ -10278,15 +10596,16 @@ function createApp({ env, prisma, authRateLimiter, supabaseGateway }) {
   const allowedOrigins = env.CORS_ORIGIN.split(",").map((o) => o.trim()).filter(Boolean);
   app.disable("x-powered-by");
   app.set("trust proxy", 1);
+  app.use(requestContextMiddleware);
   app.use(helmet());
   app.use(
     cors({
       origin: (origin, callback) => {
-        if (!origin || allowedOrigins.includes(origin)) {
+        if (isAllowedOrigin(origin, allowedOrigins)) {
           callback(null, true);
           return;
         }
-        callback(new Error(`CORS policy denied origin: ${origin}`));
+        callback(new ForbiddenError(`CORS policy denied origin: ${origin}`));
       },
       credentials: true
     })
@@ -10297,6 +10616,7 @@ function createApp({ env, prisma, authRateLimiter, supabaseGateway }) {
       max: 300,
       standardHeaders: true,
       legacyHeaders: false,
+      skip: (req) => req.path === "/api/health" || req.path === "/api/v1/health",
       message: {
         success: false,
         message: "Too many requests, please retry later.",
@@ -10328,8 +10648,29 @@ function getServerlessApp() {
   return cachedHandler;
 }
 function handler(req, res) {
-  const app = getServerlessApp();
-  return app(req, res);
+  try {
+    const app = getServerlessApp();
+    return app(req, res);
+  } catch (err) {
+    const requestId = crypto12.randomUUID();
+    console.error(
+      JSON.stringify({
+        timestamp: (/* @__PURE__ */ new Date()).toISOString(),
+        level: "error",
+        service: "bright-grid-global-api",
+        requestId,
+        errorCategory: "SERVERLESS_STARTUP_FAILURE",
+        message: sanitizeLogText(err)
+      })
+    );
+    res.status(503).json({
+      success: false,
+      message: "Backend service failed to initialize. Please retry or contact IT support.",
+      requestId,
+      error: { code: "SERVICE_UNAVAILABLE" }
+    });
+    return void 0;
+  }
 }
 export {
   handler as default,

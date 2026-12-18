@@ -34,6 +34,8 @@ export async function authenticateUser(
 ): Promise<LoginResult> {
   const endpoint = buildEndpoint('/api/auth/login');
 
+  const controller = new AbortController();
+  const timeout = typeof setTimeout === 'function' ? setTimeout(() => controller.abort(), 25_000) : undefined;
   let response: Response;
   try {
     response = await fetch(endpoint, {
@@ -43,6 +45,7 @@ export async function authenticateUser(
         Accept: 'application/json',
       },
       credentials: 'include',
+      signal: controller.signal,
       body: JSON.stringify({
         email: credentials.email.trim(),
         password: credentials.password,
@@ -50,13 +53,17 @@ export async function authenticateUser(
         requestedRole: credentials.requestedRole,
       }),
     });
-  } catch {
+  } catch (err) {
+    const timedOut = err instanceof DOMException && err.name === 'AbortError';
     return {
       status: 'error',
       code: 'NETWORK_ERROR',
-      message:
-        'Unable to reach the authentication server. Please verify your network connection or backend API service.',
+      message: timedOut
+        ? 'Authentication request timed out. Please retry in a moment.'
+        : 'Unable to reach the authentication server. Please verify your network connection or backend API service.',
     };
+  } finally {
+    if (timeout) clearTimeout(timeout);
   }
 
   const payload = await parseJsonSafely(response);
@@ -144,6 +151,8 @@ export async function requestPasswordReset(
 ): Promise<ForgotPasswordResult> {
   const endpoint = buildEndpoint('/api/auth/forgot-password');
 
+  const controller = new AbortController();
+  const timeout = typeof setTimeout === 'function' ? setTimeout(() => controller.abort(), 25_000) : undefined;
   let response: Response;
   try {
     response = await fetch(endpoint, {
@@ -152,14 +161,19 @@ export async function requestPasswordReset(
         'Content-Type': 'application/json',
         Accept: 'application/json',
       },
+      signal: controller.signal,
       body: JSON.stringify({ email: email.trim() }),
     });
-  } catch {
+  } catch (err) {
+    const timedOut = err instanceof DOMException && err.name === 'AbortError';
     return {
       status: 'error',
-      message:
-        'Unable to reach the password recovery service. Please verify the backend API is running.',
+      message: timedOut
+        ? 'Password recovery request timed out. Please retry shortly.'
+        : 'Unable to reach the password recovery service. Please verify the backend API is running.',
     };
+  } finally {
+    if (timeout) clearTimeout(timeout);
   }
 
   const payload = await parseJsonSafely(response);

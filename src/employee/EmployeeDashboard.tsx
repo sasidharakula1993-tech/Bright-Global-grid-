@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { RefreshCw } from 'lucide-react';
 import './styles/employee-theme.css';
+import { ErrorBoundary } from '../components/ErrorBoundary';
 import { PageHeader } from './components/PageHeader';
 import { getModuleMeta } from './constants/navigation';
 import { EmployeeLayout } from './layout/EmployeeLayout';
@@ -168,11 +169,21 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({ onLogout }
     }
 
     if (activeModule === 'dashboard') {
-      return renderModuleBody();
+      return (
+        <ErrorBoundary key="dashboard" sectionName="Employee Overview" onReturnHome={() => loadOverview(true)} returnHomeLabel="Reload Overview">
+          {renderModuleBody()}
+        </ErrorBoundary>
+      );
     }
 
     if (activeModule === 'attendance') {
-      return <div className="bgg-emp-inner">{renderModuleBody()}</div>;
+      return (
+        <div className="bgg-emp-inner">
+          <ErrorBoundary key="attendance" sectionName="Attendance Dashboard" onReturnHome={() => setActiveModule('dashboard')}>
+            {renderModuleBody()}
+          </ErrorBoundary>
+        </div>
+      );
     }
 
     return (
@@ -183,7 +194,9 @@ export const EmployeeDashboard: React.FC<EmployeeDashboardProps> = ({ onLogout }
           subtitle={activeMeta.subtitle}
           onBackToOverview={() => setActiveModule('dashboard')}
         />
-        {renderModuleBody()}
+        <ErrorBoundary key={activeModule} sectionName={activeMeta.label} onReturnHome={() => setActiveModule('dashboard')}>
+          {renderModuleBody()}
+        </ErrorBoundary>
       </div>
     );
   };

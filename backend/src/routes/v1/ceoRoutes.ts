@@ -3,6 +3,7 @@ import { Router } from 'express';
 import type { PrismaClient, ProjectStatus } from '@prisma/client';
 import { z } from 'zod';
 import type { createAuthMiddleware } from '../../middleware/auth.js';
+import { withDbReadRetry } from '../../config/prisma.js';
 import { validateBody, validateParams, validateQuery } from '../../middleware/validate.js';
 import { writeAuditLog } from '../../services/auditService.js';
 import { requireEmployeeId } from '../../services/scopeService.js';
@@ -131,6 +132,7 @@ export function createCeoRouter(
       const today = new Date().toISOString().slice(0, 10);
       const cutoff = getDateCutoff(range);
 
+      // Batch CEO overview reads cleanly to avoid exhausting PgBouncer/Prisma connection pool (P2024)
       const [
         profile,
         totalEmployees,
@@ -139,6 +141,25 @@ export function createCeoRouter(
         todayAttendance,
         revEntries,
         custInvoices,
+      ] = await withDbReadRetry(() =>
+        Promise.all([
+          prisma.employee.findUnique({ where: { id: empId }, include: { department: { select: { name: true, code: true } } } }),
+          prisma.employee.count({ where: { employmentStatus: 'ACTIVE' } }),
+          prisma.department.count(),
+          prisma.project.findMany({ select: { id: true, status: true, departmentId: true } }),
+          prisma.attendanceRecord.findMany({ where: { attendanceDate: today }, distinct: ['employeeId'], select: { employeeId: true } }),
+          prisma.financeRevenueEntry.aggregate({
+            where: cutoff ? { recordedDate: { gte: cutoff } } : undefined,
+            _sum: { amountUsd: true },
+          }),
+          prisma.financeInvoice.aggregate({
+            where: { invoiceType: 'Customer', status: 'Paid', ...(cutoff ? { issueDate: { gte: cutoff } } : {}) },
+            _sum: { totalUsd: true },
+          }),
+        ]),
+      );
+
+      const [
         vendorInvoices,
         approvedExpenses,
         deptDetails,
@@ -146,6 +167,25 @@ export function createCeoRouter(
         pendingPdoReqs,
         pendingDeptBudgets,
         pendingEsc,
+      ] = await withDbReadRetry(() =>
+        Promise.all([
+          prisma.financeInvoice.aggregate({
+            where: { invoiceType: 'Vendor', status: 'Paid', ...(cutoff ? { issueDate: { gte: cutoff } } : {}) },
+            _sum: { totalUsd: true },
+          }),
+          prisma.expense.aggregate({
+            where: { status: { in: ['APPROVED', 'PAID'] }, ...(cutoff ? { expenseDate: { gte: new Date(`${cutoff}T00:00:00Z`) } } : {}) },
+            _sum: { amount: true },
+          }),
+          prisma.departmentDetail.findMany(),
+          prisma.projectProposal.count({ where: { status: 'Submitted for Approval' } }),
+          prisma.pdoBudgetRequest.count({ where: { status: 'Pending Approval' } }),
+          prisma.departmentBudgetRequest.count({ where: { status: { startsWith: 'Pending' } } }),
+          prisma.managerEscalation.count({ where: { status: { notIn: ['Resolved', 'Closed'] } } }),
+        ]),
+      );
+
+      const [
         strategicGoalsOnTrack,
         criticalIssuesOpen,
         tasks,
@@ -153,41 +193,17 @@ export function createCeoRouter(
         recentAudit,
         recentDecisions,
         notifications,
-      ] = await Promise.all([
-        prisma.employee.findUnique({ where: { id: empId }, include: { department: { select: { name: true, code: true } } } }),
-        prisma.employee.count({ where: { employmentStatus: 'ACTIVE' } }),
-        prisma.department.count(),
-        prisma.project.findMany({ select: { id: true, status: true, departmentId: true } }),
-        prisma.attendanceRecord.findMany({ where: { attendanceDate: today }, distinct: ['employeeId'], select: { employeeId: true } }),
-        prisma.financeRevenueEntry.aggregate({
-          where: cutoff ? { recordedDate: { gte: cutoff } } : undefined,
-          _sum: { amountUsd: true },
-        }),
-        prisma.financeInvoice.aggregate({
-          where: { invoiceType: 'Customer', status: 'Paid', ...(cutoff ? { issueDate: { gte: cutoff } } : {}) },
-          _sum: { totalUsd: true },
-        }),
-        prisma.financeInvoice.aggregate({
-          where: { invoiceType: 'Vendor', status: 'Paid', ...(cutoff ? { issueDate: { gte: cutoff } } : {}) },
-          _sum: { totalUsd: true },
-        }),
-        prisma.expense.aggregate({
-          where: { status: { in: ['APPROVED', 'PAID'] }, ...(cutoff ? { expenseDate: { gte: new Date(`${cutoff}T00:00:00Z`) } } : {}) },
-          _sum: { amount: true },
-        }),
-        prisma.departmentDetail.findMany(),
-        prisma.projectProposal.count({ where: { status: 'Submitted for Approval' } }),
-        prisma.pdoBudgetRequest.count({ where: { status: 'Pending Approval' } }),
-        prisma.departmentBudgetRequest.count({ where: { status: { startsWith: 'Pending' } } }),
-        prisma.managerEscalation.count({ where: { status: { notIn: ['Resolved', 'Closed'] } } }),
-        prisma.ceoStrategicGoal.count({ where: { status: 'On Track' } }),
-        prisma.teamIssue.count({ where: { status: { notIn: ['Resolved', 'Closed'] } } }),
-        prisma.task.findMany({ select: { departmentId: true, status: true } }),
-        prisma.department.findMany({ orderBy: { name: 'asc' }, include: { departmentDetail: true, employees: { where: { employmentStatus: 'ACTIVE' }, select: { id: true } } } }),
-        prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 6, select: { action: true, entityType: true, entityId: true, createdAt: true } }),
-        prisma.ceoExecutiveDecision.findMany({ orderBy: { createdAt: 'desc' }, take: 5, select: { entityType: true, entityId: true, decision: true, decidedByName: true, createdAt: true } }),
-        prisma.notification.findMany({ where: { employeeId: empId }, orderBy: { createdAt: 'desc' }, take: 10 }),
-      ]);
+      ] = await withDbReadRetry(() =>
+        Promise.all([
+          prisma.ceoStrategicGoal.count({ where: { status: 'On Track' } }),
+          prisma.teamIssue.count({ where: { status: { notIn: ['Resolved', 'Closed'] } } }),
+          prisma.task.findMany({ select: { departmentId: true, status: true } }),
+          prisma.department.findMany({ orderBy: { name: 'asc' }, include: { departmentDetail: true, employees: { where: { employmentStatus: 'ACTIVE' }, select: { id: true } } } }),
+          prisma.auditLog.findMany({ orderBy: { createdAt: 'desc' }, take: 6, select: { action: true, entityType: true, entityId: true, createdAt: true } }),
+          prisma.ceoExecutiveDecision.findMany({ orderBy: { createdAt: 'desc' }, take: 5, select: { entityType: true, entityId: true, decision: true, decidedByName: true, createdAt: true } }),
+          prisma.notification.findMany({ where: { employeeId: empId }, orderBy: { createdAt: 'desc' }, take: 10 }),
+        ]),
+      );
 
       const activeProjects = projects.filter((p) => ['ACTIVE', 'PLANNING'].includes(p.status)).length;
       const completedProjects = projects.filter((p) => p.status === 'COMPLETED').length;

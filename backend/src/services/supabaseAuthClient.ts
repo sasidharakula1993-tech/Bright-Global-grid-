@@ -60,11 +60,28 @@ export function createSupabaseAuthGateway(env: Pick<AppEnv, 'SUPABASE_URL' | 'SU
     return null;
   }
 
+  const timedFetch: typeof fetch = async (input, init) => {
+    const controller = new AbortController();
+    const timeout = setTimeout(() => controller.abort(), 12_000);
+    if (init?.signal) {
+      if (init.signal.aborted) controller.abort();
+      else init.signal.addEventListener('abort', () => controller.abort(), { once: true });
+    }
+    try {
+      return await fetch(input, { ...init, signal: controller.signal });
+    } finally {
+      clearTimeout(timeout);
+    }
+  };
+
   const clientOptions = {
     auth: {
       autoRefreshToken: false,
       persistSession: false,
       detectSessionInUrl: false,
+    },
+    global: {
+      fetch: timedFetch,
     },
   };
 
@@ -75,20 +92,31 @@ export function createSupabaseAuthGateway(env: Pick<AppEnv, 'SUPABASE_URL' | 'SU
     enabled: true,
 
     async signInWithPassword(email, password) {
-      const { data, error } = await publicClient.auth.signInWithPassword({ email, password });
-      if (error || !data.user) {
-        return { user: null, errorMessage: error?.message ?? 'Invalid Supabase credentials.' };
+      try {
+        const { data, error } = await publicClient.auth.signInWithPassword({ email, password });
+        if (error || !data.user) {
+          return { user: null, errorMessage: error?.message ?? 'Invalid Supabase credentials.' };
+        }
+        return {
+          user: mapSupabaseUser(data.user),
+          accessToken: data.session?.access_token,
+        };
+      } catch (err) {
+        return {
+          user: null,
+          errorMessage: err instanceof Error ? err.message : 'Supabase authentication request failed.',
+        };
       }
-      return {
-        user: mapSupabaseUser(data.user),
-        accessToken: data.session?.access_token,
-      };
     },
 
     async getUser(accessToken) {
-      const { data, error } = await publicClient.auth.getUser(accessToken);
-      if (error || !data.user) return null;
-      return mapSupabaseUser(data.user);
+      try {
+        const { data, error } = await publicClient.auth.getUser(accessToken);
+        if (error || !data.user) return null;
+        return mapSupabaseUser(data.user);
+      } catch {
+        return null;
+      }
     },
 
     async createUser(input) {

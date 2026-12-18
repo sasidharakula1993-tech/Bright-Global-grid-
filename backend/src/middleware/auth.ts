@@ -2,7 +2,7 @@ import crypto from 'node:crypto';
 import type { NextFunction, Request, Response } from 'express';
 import type { PrismaClient } from '@prisma/client';
 import jwt from 'jsonwebtoken';
-import { toLowerRole, toUpperRole, uuidSchema } from '../utils/dto.js';
+import { isAllowedOrigin, toLowerRole, toUpperRole, uuidSchema } from '../utils/dto.js';
 import { ForbiddenError, UnauthorizedError } from '../utils/errors.js';
 import type { SupabaseAuthGateway } from '../services/supabaseAuthClient.js';
 
@@ -237,11 +237,11 @@ export function createAuthMiddleware(options: AuthMiddlewareOptions) {
       const refererOrigin = extractOriginFromReferer(
         typeof req.headers.referer === 'string' ? req.headers.referer : undefined,
       );
-      if (origin && !options.allowedOrigins.includes(origin)) {
+      if (origin && !isAllowedOrigin(origin, options.allowedOrigins)) {
         next(new ForbiddenError('CSRF origin verification failed.'));
         return;
       }
-      if (!origin && refererOrigin && !options.allowedOrigins.includes(refererOrigin)) {
+      if (!origin && refererOrigin && !isAllowedOrigin(refererOrigin, options.allowedOrigins)) {
         next(new ForbiddenError('CSRF referer verification failed.'));
         return;
       }

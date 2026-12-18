@@ -1,5 +1,7 @@
 import { useEffect, useState } from 'react';
+import { ErrorBoundary } from './components/ErrorBoundary';
 import { LoginPage } from './pages/LoginPage';
+import { SESSION_EXPIRED_EVENT } from './utils/apiClient';
 import { EmployeeDashboard } from './employee/EmployeeDashboard';
 import { TeamLeaderDashboard } from './teamLeader/TeamLeaderDashboard';
 import { ManagerDashboard } from './manager/ManagerDashboard';
@@ -28,8 +30,24 @@ export function App() {
   }, []);
 
   useEffect(() => {
+    const onSessionExpired = () => {
+      setActiveRole(null);
+      if ((window.location.pathname || '/').startsWith('/dashboard')) {
+        window.history.replaceState(null, '', '/');
+        setPathname('/');
+      }
+    };
+    window.addEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+    return () => window.removeEventListener(SESSION_EXPIRED_EVENT, onSessionExpired);
+  }, []);
+
+  useEffect(() => {
     let active = true;
-    fetch('/api/auth/me', { credentials: 'include' })
+    const controller = new AbortController();
+    const timer =
+      typeof setTimeout === 'function' ? setTimeout(() => controller.abort(), 15_000) : undefined;
+
+    fetch('/api/auth/me', { credentials: 'include', signal: controller.signal })
       .then((res) => (res.ok ? res.json() : null))
       .then((data) => {
         if (!active) return;
@@ -55,10 +73,13 @@ export function App() {
         setActiveRole(null);
       })
       .finally(() => {
+        if (timer) clearTimeout(timer);
         if (active) setCheckingSession(false);
       });
     return () => {
       active = false;
+      if (timer) clearTimeout(timer);
+      controller.abort();
     };
   }, []);
 
@@ -125,29 +146,26 @@ export function App() {
     );
   }
 
-  if (activeRole === 'employee') {
-    return <EmployeeDashboard onLogout={handleLogout} />;
-  }
-  if (activeRole === 'team_leader') {
-    return <TeamLeaderDashboard onLogout={handleLogout} />;
-  }
-  if (activeRole === 'hr') {
-    return <HrDashboard onLogout={handleLogout} />;
-  }
-  if (activeRole === 'manager') {
-    return <ManagerDashboard onLogout={handleLogout} />;
-  }
-  if (activeRole === 'finance') {
-    return <FinanceDashboard onLogout={handleLogout} />;
-  }
-  if (activeRole === 'pdo') {
-    return <PdoDashboard onLogout={handleLogout} />;
-  }
-  if (activeRole === 'ceo') {
-    return <CeoDashboard onLogout={handleLogout} />;
-  }
+  const renderRoleDashboard = () => {
+    if (activeRole === 'employee') return <EmployeeDashboard onLogout={handleLogout} />;
+    if (activeRole === 'team_leader') return <TeamLeaderDashboard onLogout={handleLogout} />;
+    if (activeRole === 'hr') return <HrDashboard onLogout={handleLogout} />;
+    if (activeRole === 'manager') return <ManagerDashboard onLogout={handleLogout} />;
+    if (activeRole === 'finance') return <FinanceDashboard onLogout={handleLogout} />;
+    if (activeRole === 'pdo') return <PdoDashboard onLogout={handleLogout} />;
+    if (activeRole === 'ceo') return <CeoDashboard onLogout={handleLogout} />;
+    return <LoginPage onAuthenticated={handleAuthenticated} />;
+  };
 
-  return <LoginPage onAuthenticated={handleAuthenticated} />;
+  return (
+    <ErrorBoundary
+      sectionName={ROLE_MAP[activeRole]?.dashboardTitle ?? 'Dashboard'}
+      onReturnHome={handleLogout}
+      returnHomeLabel="Return to Sign In"
+    >
+      {renderRoleDashboard()}
+    </ErrorBoundary>
+  );
 }
 
 export default App;
