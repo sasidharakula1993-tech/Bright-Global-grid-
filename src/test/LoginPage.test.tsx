@@ -8,11 +8,13 @@ describe('LoginPage UI & Interactive Behavior', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders Bright Grid Global branding, all 7 roles, AI visual, and login form without social login buttons', () => {
+  it('renders Bright Grid Global split-screen layout, showcase attendance card, all 7 roles, and no social login buttons', async () => {
+    const user = userEvent.setup();
     render(<LoginPage />);
 
-    expect(screen.getByText('COMPANY MANAGEMENT SYSTEM')).toBeInTheDocument();
-    expect(screen.getByText(/Work Smart/i)).toBeInTheDocument();
+    expect(screen.getByText(/Bright Grid Global/i, { selector: '.bgg-split-left-footer' })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Sign In' })).toBeInTheDocument();
+    expect(screen.getByText(/Sign in to access your company workspace/i)).toBeInTheDocument();
 
     const expectedRoles = [
       'Employee',
@@ -27,8 +29,18 @@ describe('LoginPage UI & Interactive Behavior', () => {
       expect(screen.getByRole('radio', { name: new RegExp(roleLabel, 'i') })).toBeInTheDocument();
     }
 
-    expect(screen.getByText('AI')).toBeInTheDocument();
-    expect(screen.getByText(/Smarter Decisions\./i)).toBeInTheDocument();
+    // Showcase panel highlights
+    expect(screen.getByText("This Month's Attendance")).toBeInTheDocument();
+    expect(screen.getByText('96%')).toBeInTheDocument();
+    expect(screen.getByText('Present today')).toBeInTheDocument();
+    expect(screen.getByText('12')).toBeInTheDocument();
+    expect(screen.getByText('On leave')).toBeInTheDocument();
+    expect(screen.getByText('Your workday, organized.')).toBeInTheDocument();
+
+    // Interactive carousel switch
+    await user.click(screen.getByRole('tab', { name: /Show Team Collaboration/i }));
+    expect(screen.getByText('Team Collaboration')).toBeInTheDocument();
+
     expect(screen.getByLabelText('Email address')).toBeInTheDocument();
     expect(screen.getByLabelText('Password')).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /Sign In/i })).toBeInTheDocument();
@@ -73,7 +85,7 @@ describe('LoginPage UI & Interactive Behavior', () => {
     const user = userEvent.setup();
     render(<LoginPage />);
 
-    await user.click(screen.getByRole('button', { name: /Forgot Password\?/i }));
+    await user.click(screen.getByRole('button', { name: /Forgot password\?/i }));
     expect(screen.getByLabelText('Recovery email address')).toBeInTheDocument();
 
     await user.click(screen.getByRole('button', { name: /Back to Sign In/i }));

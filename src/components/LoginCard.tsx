@@ -2,16 +2,24 @@ import React, { useState } from 'react';
 import {
   AlertCircle,
   ArrowLeft,
+  ArrowRight,
+  Briefcase,
   CheckCircle2,
+  ClipboardCheck,
+  Crown,
   Eye,
   EyeOff,
   Loader2,
   Lock,
-  LogIn,
   Mail,
   ShieldCheck,
+  TrendingUp,
+  User,
+  UserCog,
+  Users,
 } from 'lucide-react';
-import { ROLE_MAP } from '../constants/roles';
+import type { LucideIcon } from 'lucide-react';
+import { ROLE_MAP, ROLES } from '../constants/roles';
 import type { AuthSuccessResult, RoleId } from '../types/auth';
 import { validateEmail, validateLoginForm } from '../utils/validation';
 import { authenticateUser, requestPasswordReset } from '../services/authService';
@@ -19,13 +27,25 @@ import { BrandLogo, BrandWordmark } from './BrandLogo';
 
 interface LoginCardProps {
   selectedRole: RoleId;
+  onSelectRole: (roleId: RoleId) => void;
   onAuthSuccess?: (result: AuthSuccessResult) => void;
 }
 
 type CardViewMode = 'login' | 'forgot-password';
 
+const ROLE_ICONS: Record<RoleId, LucideIcon> = {
+  employee: User,
+  team_leader: Users,
+  hr: UserCog,
+  manager: Briefcase,
+  finance: TrendingUp,
+  pdo: ClipboardCheck,
+  ceo: Crown,
+};
+
 export const LoginCard: React.FC<LoginCardProps> = ({
   selectedRole,
+  onSelectRole,
   onAuthSuccess,
 }) => {
   const [viewMode, setViewMode] = useState<CardViewMode>('login');
@@ -144,56 +164,72 @@ export const LoginCard: React.FC<LoginCardProps> = ({
   };
 
   return (
-    <section className="bgg-login-card" aria-label="Account Sign In">
-      <div className="bgg-login-brand">
-        <BrandLogo size={46} className="bgg-login-logo" />
-        <p className="bgg-login-brand-name">
-          <BrandWordmark />
-        </p>
+    <section className="bgg-split-form-card" aria-label="Account Sign In">
+      <div className="bgg-split-brand-row">
+        <BrandLogo size={34} />
+        <div className="bgg-split-brand-copy">
+          <span className="bgg-split-brand-name">
+            <BrandWordmark />
+          </span>
+          <span className="bgg-split-brand-sub">Company Management System</span>
+        </div>
       </div>
 
       {viewMode === 'login' ? (
         <>
-          <div className="bgg-login-heading-group">
-            <h2 className="bgg-login-heading">
-              Welcome <span className="bgg-text-blue">Back!</span>
-            </h2>
-            <p className="bgg-login-subheading">
-              Sign in to access your company workspace
+          <div className="bgg-split-heading-wrap">
+            <h1 className="bgg-split-heading">Sign In</h1>
+            <p className="bgg-split-subtitle">
+              Sign in to access your company workspace &mdash; enter your company email and password.
             </p>
-            <div className="bgg-requested-role-pill" title="Requested login role (verified by backend after authentication)">
-              <span>Requested Role:</span>
-              <strong>{selectedRoleOption.label}</strong>
+          </div>
+
+          <div className="bgg-split-role-section">
+            <div className="bgg-split-label-row">
+              <span className="bgg-split-field-label">Role</span>
+              <span className="bgg-requested-role-pill">
+                Selected: <strong>{selectedRoleOption.label}</strong>
+              </span>
+            </div>
+            <div className="bgg-split-role-pills" role="radiogroup" aria-label="Company Roles">
+              {ROLES.map((role) => {
+                const IconComponent = ROLE_ICONS[role.id];
+                const isSelected = selectedRole === role.id;
+                return (
+                  <button
+                    key={role.id}
+                    type="button"
+                    role="radio"
+                    aria-checked={isSelected}
+                    disabled={isSubmitting}
+                    onClick={() => onSelectRole(role.id)}
+                    className={`bgg-split-role-chip ${isSelected ? 'is-selected' : ''}`}
+                    data-role-id={role.id}
+                  >
+                    <IconComponent size={13} aria-hidden="true" />
+                    <span>{role.label}</span>
+                  </button>
+                );
+              })}
             </div>
           </div>
 
-          <form
-            className="bgg-login-form"
-            onSubmit={handleLoginSubmit}
-            noValidate
-          >
+          <form className="bgg-split-form" onSubmit={handleLoginSubmit} noValidate>
             <div className="bgg-field-group">
-              <div
-                className={`bgg-input-wrapper ${
-                  fieldErrors.email ? 'has-error' : ''
-                }`}
-              >
-                <Mail
-                  size={18}
-                  className="bgg-input-icon"
-                  aria-hidden="true"
-                />
+              <label htmlFor="bgg-email" className="bgg-split-field-label">
+                Company Email
+              </label>
+              <div className={`bgg-input-wrapper ${fieldErrors.email ? 'has-error' : ''}`}>
+                <Mail size={17} className="bgg-input-icon" aria-hidden="true" />
                 <input
                   id="bgg-email"
                   name="email"
                   type="email"
                   autoComplete="email"
-                  placeholder="Enter your email address"
+                  placeholder="Enter your company email"
                   aria-label="Email address"
                   aria-invalid={Boolean(fieldErrors.email)}
-                  aria-describedby={
-                    fieldErrors.email ? 'bgg-email-error' : undefined
-                  }
+                  aria-describedby={fieldErrors.email ? 'bgg-email-error' : undefined}
                   value={email}
                   onChange={(e) => handleEmailChange(e.target.value)}
                   disabled={isSubmitting}
@@ -208,16 +244,21 @@ export const LoginCard: React.FC<LoginCardProps> = ({
             </div>
 
             <div className="bgg-field-group">
-              <div
-                className={`bgg-input-wrapper ${
-                  fieldErrors.password ? 'has-error' : ''
-                }`}
-              >
-                <Lock
-                  size={18}
-                  className="bgg-input-icon"
-                  aria-hidden="true"
-                />
+              <div className="bgg-split-label-row">
+                <label htmlFor="bgg-password" className="bgg-split-field-label">
+                  Password
+                </label>
+                <button
+                  type="button"
+                  className="bgg-forgot-link"
+                  onClick={openForgotPassword}
+                  disabled={isSubmitting}
+                >
+                  Forgot password?
+                </button>
+              </div>
+              <div className={`bgg-input-wrapper ${fieldErrors.password ? 'has-error' : ''}`}>
+                <Lock size={17} className="bgg-input-icon" aria-hidden="true" />
                 <input
                   id="bgg-password"
                   name="password"
@@ -226,9 +267,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
                   placeholder="Enter your password"
                   aria-label="Password"
                   aria-invalid={Boolean(fieldErrors.password)}
-                  aria-describedby={
-                    fieldErrors.password ? 'bgg-password-error' : undefined
-                  }
+                  aria-describedby={fieldErrors.password ? 'bgg-password-error' : undefined}
                   value={password}
                   onChange={(e) => handlePasswordChange(e.target.value)}
                   disabled={isSubmitting}
@@ -242,21 +281,17 @@ export const LoginCard: React.FC<LoginCardProps> = ({
                   aria-pressed={showPassword}
                   disabled={isSubmitting}
                 >
-                  {showPassword ? <EyeOff size={18} /> : <Eye size={18} />}
+                  {showPassword ? <EyeOff size={17} /> : <Eye size={17} />}
                 </button>
               </div>
               {fieldErrors.password && (
-                <p
-                  id="bgg-password-error"
-                  className="bgg-field-error"
-                  role="alert"
-                >
+                <p id="bgg-password-error" className="bgg-field-error" role="alert">
                   {fieldErrors.password}
                 </p>
               )}
             </div>
 
-            <div className="bgg-form-options">
+            <div className="bgg-split-options-row">
               <label className="bgg-checkbox-label">
                 <input
                   type="checkbox"
@@ -264,17 +299,8 @@ export const LoginCard: React.FC<LoginCardProps> = ({
                   onChange={(e) => setRememberMe(e.target.checked)}
                   disabled={isSubmitting}
                 />
-                <span>Remember Me</span>
+                <span>Remember me</span>
               </label>
-
-              <button
-                type="button"
-                className="bgg-forgot-link"
-                onClick={openForgotPassword}
-                disabled={isSubmitting}
-              >
-                Forgot Password?
-              </button>
             </div>
 
             {authError && (
@@ -294,20 +320,16 @@ export const LoginCard: React.FC<LoginCardProps> = ({
               </div>
             )}
 
-            <button
-              type="submit"
-              className="bgg-signin-btn"
-              disabled={isSubmitting}
-            >
+            <button type="submit" className="bgg-split-submit-btn" disabled={isSubmitting}>
               {isSubmitting ? (
                 <>
-                  <Loader2 size={18} className="bgg-spin" aria-hidden="true" />
+                  <Loader2 size={17} className="bgg-spin" aria-hidden="true" />
                   <span>Verifying Credentials...</span>
                 </>
               ) : (
                 <>
-                  <LogIn size={18} strokeWidth={2.2} aria-hidden="true" />
                   <span>Sign In</span>
+                  <ArrowRight size={16} aria-hidden="true" />
                 </>
               )}
             </button>
@@ -315,32 +337,20 @@ export const LoginCard: React.FC<LoginCardProps> = ({
         </>
       ) : (
         <div className="bgg-forgot-view">
-          <div className="bgg-login-heading-group">
-            <h2 className="bgg-login-heading">
-              Reset <span className="bgg-text-blue">Password</span>
-            </h2>
-            <p className="bgg-login-subheading">
-              Enter your registered company email address to receive recovery
-              instructions
+          <div className="bgg-split-heading-wrap">
+            <h1 className="bgg-split-heading">Reset Password</h1>
+            <p className="bgg-split-subtitle">
+              Enter your registered company email address to receive recovery instructions.
             </p>
           </div>
 
-          <form
-            className="bgg-login-form"
-            onSubmit={handleResetSubmit}
-            noValidate
-          >
+          <form className="bgg-split-form" onSubmit={handleResetSubmit} noValidate>
             <div className="bgg-field-group">
-              <div
-                className={`bgg-input-wrapper ${
-                  resetEmailError ? 'has-error' : ''
-                }`}
-              >
-                <Mail
-                  size={18}
-                  className="bgg-input-icon"
-                  aria-hidden="true"
-                />
+              <label htmlFor="bgg-reset-email" className="bgg-split-field-label">
+                Recovery Email
+              </label>
+              <div className={`bgg-input-wrapper ${resetEmailError ? 'has-error' : ''}`}>
+                <Mail size={17} className="bgg-input-icon" aria-hidden="true" />
                 <input
                   id="bgg-reset-email"
                   name="resetEmail"
@@ -370,9 +380,7 @@ export const LoginCard: React.FC<LoginCardProps> = ({
             {resetFeedback && (
               <div
                 className={`bgg-alert ${
-                  resetFeedback.type === 'success'
-                    ? 'bgg-alert-success'
-                    : 'bgg-alert-error'
+                  resetFeedback.type === 'success' ? 'bgg-alert-success' : 'bgg-alert-error'
                 }`}
                 role={resetFeedback.type === 'error' ? 'alert' : 'status'}
               >
@@ -387,12 +395,12 @@ export const LoginCard: React.FC<LoginCardProps> = ({
 
             <button
               type="submit"
-              className="bgg-signin-btn"
+              className="bgg-split-submit-btn"
               disabled={isResetSubmitting}
             >
               {isResetSubmitting ? (
                 <>
-                  <Loader2 size={18} className="bgg-spin" aria-hidden="true" />
+                  <Loader2 size={17} className="bgg-spin" aria-hidden="true" />
                   <span>Sending Instructions...</span>
                 </>
               ) : (
@@ -413,17 +421,9 @@ export const LoginCard: React.FC<LoginCardProps> = ({
         </div>
       )}
 
-      <div className="bgg-security-footer">
-        <div className="bgg-security-divider" aria-hidden="true" />
-        <div className="bgg-security-badge">
-          <ShieldCheck
-            size={18}
-            strokeWidth={2.2}
-            className="bgg-security-icon"
-            aria-hidden="true"
-          />
-          <span>Authorized Personnel Only</span>
-        </div>
+      <div className="bgg-split-security-note">
+        <ShieldCheck size={14} aria-hidden="true" />
+        <span>Authorized Personnel Only</span>
       </div>
     </section>
   );

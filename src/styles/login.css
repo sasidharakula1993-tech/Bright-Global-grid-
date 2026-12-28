@@ -2,6 +2,471 @@
    BRIGHT GRID GLOBAL - ENTERPRISE SAAS LOGIN PAGE STYLES
    ========================================================= */
 
+.bgg-split-login-page {
+  min-height: 100vh;
+  width: 100%;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 1fr);
+  background: #FFFFFF;
+}
+
+.bgg-split-left {
+  background: #FFFFFF;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  padding: 32px 40px 24px;
+  min-height: 100vh;
+}
+
+.bgg-split-left-inner {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bgg-split-form-card {
+  width: 100%;
+  max-width: 416px;
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.bgg-split-brand-row {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.bgg-split-brand-copy {
+  display: flex;
+  flex-direction: column;
+}
+
+.bgg-split-brand-name {
+  font-size: 1rem;
+  font-weight: 800;
+  color: #111827;
+  line-height: 1.15;
+}
+
+.bgg-split-brand-sub {
+  font-size: 0.72rem;
+  color: #6B7280;
+  font-weight: 500;
+}
+
+.bgg-split-heading-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bgg-split-heading {
+  margin: 0;
+  font-size: 1.95rem;
+  font-weight: 800;
+  letter-spacing: -0.025em;
+  color: #111827;
+  line-height: 1.15;
+}
+
+.bgg-split-subtitle {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #6B7280;
+  line-height: 1.48;
+}
+
+.bgg-split-role-section {
+  display: flex;
+  flex-direction: column;
+  gap: 7px;
+}
+
+.bgg-split-label-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+}
+
+.bgg-split-field-label {
+  font-size: 0.82rem;
+  font-weight: 700;
+  color: #111827;
+}
+
+.bgg-requested-role-pill {
+  font-size: 0.74rem;
+  color: #6B7280;
+}
+
+.bgg-requested-role-pill strong {
+  color: #4F46E5;
+  font-weight: 700;
+}
+
+.bgg-split-role-pills {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.bgg-split-role-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  border: 1px solid #E5E7EB;
+  background: #F9FAFB;
+  color: #374151;
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+  transition: border-color 0.15s ease, background 0.15s ease, color 0.15s ease;
+}
+
+.bgg-split-role-chip:hover:not(:disabled) {
+  border-color: #A5B4FC;
+  background: #EEF2FF;
+  color: #4338CA;
+}
+
+.bgg-split-role-chip.is-selected {
+  background: linear-gradient(90deg, #6C47FF 0%, #2563FF 100%);
+  border-color: transparent;
+  color: #FFFFFF;
+  box-shadow: 0 3px 10px rgba(79, 70, 229, 0.24);
+}
+
+.bgg-split-form {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.bgg-split-login-page .bgg-field-group {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bgg-split-login-page .bgg-input-wrapper {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  padding: 0 13px;
+  height: 46px;
+  border-radius: 12px;
+  border: 1.5px solid #E5E7EB;
+  background: #F9FAFB;
+  transition: border-color 0.15s ease, background 0.15s ease, box-shadow 0.15s ease;
+}
+
+.bgg-split-login-page .bgg-input-wrapper:focus-within {
+  border-color: #6C47FF;
+  background: #FFFFFF;
+  box-shadow: 0 0 0 3px rgba(108, 71, 255, 0.12);
+}
+
+.bgg-split-login-page .bgg-input-wrapper.has-error {
+  border-color: #DC2626;
+  background: #FEF2F2;
+}
+
+.bgg-split-login-page .bgg-input-icon {
+  color: #9CA3AF;
+  flex-shrink: 0;
+}
+
+.bgg-split-login-page .bgg-input-wrapper input {
+  flex: 1;
+  min-width: 0;
+  border: none;
+  background: transparent;
+  font-size: 0.92rem;
+  color: #111827;
+  outline: none;
+}
+
+.bgg-split-login-page .bgg-input-wrapper input::placeholder {
+  color: #9CA3AF;
+}
+
+.bgg-split-login-page .bgg-password-toggle {
+  border: none;
+  background: transparent;
+  color: #6B7280;
+  cursor: pointer;
+  padding: 4px;
+  display: inline-flex;
+  align-items: center;
+}
+
+.bgg-split-login-page .bgg-forgot-link {
+  border: none;
+  background: transparent;
+  color: #6C47FF;
+  font-size: 0.8rem;
+  font-weight: 600;
+  cursor: pointer;
+  padding: 0;
+}
+
+.bgg-split-login-page .bgg-forgot-link:hover {
+  text-decoration: underline;
+}
+
+.bgg-split-options-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.bgg-split-submit-btn {
+  width: 100%;
+  height: 46px;
+  border: none;
+  border-radius: 12px;
+  background: linear-gradient(90deg, #6C47FF 0%, #4F46E5 50%, #2563FF 100%);
+  color: #FFFFFF;
+  font-size: 0.95rem;
+  font-weight: 700;
+  cursor: pointer;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  box-shadow: 0 10px 24px rgba(79, 70, 229, 0.28);
+  transition: transform 0.14s ease, filter 0.15s ease, box-shadow 0.15s ease;
+}
+
+.bgg-split-submit-btn:hover:not(:disabled) {
+  filter: brightness(1.04);
+  transform: translateY(-1px);
+  box-shadow: 0 12px 26px rgba(79, 70, 229, 0.34);
+}
+
+.bgg-split-submit-btn:disabled {
+  opacity: 0.68;
+  cursor: not-allowed;
+}
+
+.bgg-split-security-note {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  font-size: 0.78rem;
+  color: #6B7280;
+  padding-top: 4px;
+}
+
+.bgg-split-security-note svg {
+  color: #4F46E5;
+}
+
+.bgg-split-left-footer {
+  font-size: 0.76rem;
+  color: #9CA3AF;
+  padding-top: 16px;
+}
+
+/* RIGHT PANEL — Ambient Periwinkle-Blue Showcase */
+.bgg-split-showcase {
+  position: relative;
+  overflow: hidden;
+  background: radial-gradient(circle at 22% 20%, #F5F3FF 0%, #EBEEFF 42%, #DCE3FF 100%);
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 40px 36px;
+}
+
+.bgg-showcase-watermark {
+  position: absolute;
+  color: #6C47FF;
+  opacity: 0.12;
+  pointer-events: none;
+}
+
+.bgg-showcase-watermark.is-top-right {
+  top: 42px;
+  right: 48px;
+}
+
+.bgg-showcase-watermark.is-bottom-left {
+  bottom: 64px;
+  left: 44px;
+}
+
+.bgg-showcase-content {
+  width: 100%;
+  max-width: 440px;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 28px;
+  z-index: 1;
+}
+
+.bgg-showcase-card {
+  width: 100%;
+  background: #FFFFFF;
+  border-radius: 22px;
+  padding: 24px 24px 22px;
+  border: 1px solid rgba(255, 255, 255, 0.9);
+  box-shadow: 0 24px 60px rgba(79, 70, 229, 0.13), 0 4px 16px rgba(17, 24, 39, 0.04);
+  display: flex;
+  flex-direction: column;
+  gap: 18px;
+}
+
+.bgg-showcase-card-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.bgg-showcase-card-head h3 {
+  margin: 0;
+  font-size: 1rem;
+  font-weight: 700;
+  color: #111827;
+}
+
+.bgg-showcase-info {
+  color: #9CA3AF;
+  display: inline-flex;
+  align-items: center;
+}
+
+.bgg-showcase-chart-wrap {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.bgg-showcase-chart {
+  width: 100%;
+  height: auto;
+  display: block;
+}
+
+.bgg-showcase-xlabels {
+  display: grid;
+  grid-template-columns: repeat(7, minmax(0, 1fr));
+  text-align: center;
+  font-size: 0.72rem;
+  color: #9CA3AF;
+  font-weight: 500;
+}
+
+.bgg-showcase-metrics {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.bgg-showcase-tile {
+  border-radius: 14px;
+  padding: 14px 16px;
+  display: flex;
+  flex-direction: column;
+  gap: 3px;
+}
+
+.bgg-showcase-tile.is-purple {
+  background: #F4F2FF;
+}
+
+.bgg-showcase-tile.is-blue {
+  background: #EFF6FF;
+}
+
+.bgg-showcase-tile strong {
+  font-size: 1.55rem;
+  font-weight: 800;
+  line-height: 1.1;
+}
+
+.bgg-showcase-tile.is-purple strong {
+  color: #6C47FF;
+}
+
+.bgg-showcase-tile.is-blue strong {
+  color: #2563FF;
+}
+
+.bgg-showcase-tile span {
+  font-size: 0.78rem;
+  color: #6B7280;
+  font-weight: 500;
+}
+
+.bgg-showcase-copy {
+  text-align: center;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+
+.bgg-showcase-copy h2 {
+  margin: 0;
+  font-size: 1.48rem;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  color: #111827;
+}
+
+.bgg-showcase-copy p {
+  margin: 0;
+  font-size: 0.9rem;
+  color: #6B7280;
+  line-height: 1.45;
+  max-width: 340px;
+}
+
+.bgg-showcase-dots {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.bgg-showcase-dot {
+  width: 7px;
+  height: 7px;
+  border-radius: 999px;
+  border: none;
+  background: #CBD5E1;
+  padding: 0;
+  cursor: pointer;
+  transition: width 0.2s ease, background 0.2s ease;
+}
+
+.bgg-showcase-dot.is-active {
+  width: 24px;
+  background: #6C47FF;
+}
+
+@media (max-width: 960px) {
+  .bgg-split-login-page {
+    grid-template-columns: 1fr;
+  }
+
+  .bgg-split-left {
+    min-height: auto;
+    padding: 28px 20px 20px;
+  }
+
+  .bgg-split-showcase {
+    padding: 32px 20px 40px;
+  }
+}
+
 .bgg-page-shell {
   position: relative;
   min-height: 100vh;
