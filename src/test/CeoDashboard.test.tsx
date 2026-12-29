@@ -89,17 +89,17 @@ describe('CeoDashboard UI & Executive Navigation', () => {
     expect(screen.getByText(/Financial & Budget Snapshot/i)).toBeInTheDocument();
     expect(screen.getByText(/Enterprise Task Execution/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Executive Approvals' }));
+    await user.click(screen.getByRole('button', { name: 'Leave' }));
     await waitFor(() => {
       expect(screen.getByText('Zero-Latency Telemetry Mesh v2')).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: 'Strategic Goals & OKRs' }));
+    await user.click(screen.getByRole('button', { name: 'OKRs' }));
     await waitFor(() => {
       expect(screen.getByText(/Enterprise Zero-Trust Platform Compliance/i)).toBeInTheDocument();
     });
 
-    await user.click(screen.getByRole('button', { name: 'Leadership Meetings' }));
+    await user.click(screen.getByRole('button', { name: 'Crew' }));
     await waitFor(() => {
       expect(screen.getByText('Q4 Board Review')).toBeInTheDocument();
     });

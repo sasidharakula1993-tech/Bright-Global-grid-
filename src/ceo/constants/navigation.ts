@@ -8,11 +8,13 @@ import {
   CheckSquare,
   Clock,
   FolderKanban,
+  Home,
   Landmark,
   LayoutDashboard,
   LineChart,
   LogOut,
   Megaphone,
+  PenLine,
   Settings,
   Target,
   User,
@@ -61,6 +63,14 @@ export const CEO_TOP_TABS: CeoTopTabItem[] = [
   { id: 'tab-accounts', label: 'Accounts', module: 'departments' },
   { id: 'tab-tasks', label: 'Task Management', module: 'analytics' },
   { id: 'tab-crew', label: 'Crew', module: 'meetings' },
+  { id: 'tab-okrs', label: 'OKRs', module: 'goals' },
+];
+
+export const CEO_RAIL_ITEMS: CeoNavItem[] = [
+  { id: 'overview', label: 'Executive Overview', icon: Home, group: 'Command Center' },
+  { id: 'profile', label: 'My Profile', icon: User, group: 'Account' },
+  { id: 'notifications', label: 'Notifications', icon: Bell, group: 'Account' },
+  { id: 'settings', label: 'Settings', icon: PenLine, group: 'Account' },
 ];
 
 export const CEO_NAV_ITEMS: CeoNavItem[] = [

@@ -5,8 +5,6 @@ import {
   LogOut,
   Menu,
   Moon,
-  PanelLeftClose,
-  PanelLeftOpen,
   Search,
   Settings,
   Sun,
@@ -15,7 +13,7 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { ErrorBoundary } from '../components/ErrorBoundary';
-import { CEO_NAV_ITEMS, CEO_TOP_TABS, getCeoModuleMeta, type CeoModuleId } from './constants/navigation';
+import { CEO_NAV_ITEMS, CEO_RAIL_ITEMS, CEO_TOP_TABS, getCeoModuleMeta, type CeoModuleId } from './constants/navigation';
 import { ceoApi } from './services/ceoApi';
 import { CeoOverviewStrategyModule } from './modules/CeoOverviewStrategyModule';
 import { CeoGovernanceModule } from './modules/CeoGovernanceModule';
@@ -24,7 +22,7 @@ import './styles/ceo-theme.css';
 export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
   const [activeModule, setActiveModule] = useState<CeoModuleId>('overview');
   const [range, setRange] = useState('all');
-  const [collapsed, setCollapsed] = useState(false);
+  const [collapsed] = useState(false);
   const [mobileOpen, setMobileOpen] = useState(false);
   const [darkMode, setDarkMode] = useState(false);
   const [overview, setOverview] = useState<Record<string, any> | null>(null);
@@ -137,22 +135,25 @@ export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =
           </div>
 
           <nav className="bgg-ceo-rail-nav">
-            {CEO_NAV_ITEMS.filter((item) => item.id !== 'logout').map((item) => {
-              const Icon = item.icon;
-              return (
-                <button
-                  key={item.id}
-                  type="button"
-                  title={item.label}
-                  aria-label={item.label}
-                  className={`bgg-ceo-rail-btn ${activeModule === item.id ? 'is-active' : ''}`}
-                  onClick={() => navigateTo(item.id as CeoModuleId)}
-                >
-                  <Icon size={18} />
-                  {(collapsed || mobileOpen) && <span>{item.label}</span>}
-                </button>
-              );
-            })}
+            {(mobileOpen ? CEO_NAV_ITEMS : CEO_RAIL_ITEMS)
+              .filter((item) => item.id !== 'logout')
+              .map((item) => {
+                const Icon = item.icon;
+                return (
+                  <button
+                    key={item.id}
+                    type="button"
+                    title={item.label}
+                    data-tooltip={item.label}
+                    aria-label={item.label}
+                    className={`bgg-ceo-rail-btn ${activeModule === item.id ? 'is-active' : ''}`}
+                    onClick={() => navigateTo(item.id as CeoModuleId)}
+                  >
+                    <Icon size={18} />
+                    {(collapsed || mobileOpen) && <span>{item.label}</span>}
+                  </button>
+                );
+              })}
           </nav>
         </div>
 
@@ -160,22 +161,13 @@ export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =
           <button
             type="button"
             className="bgg-ceo-rail-btn"
-            title={collapsed ? 'Collapse Menu' : 'Expand Menu'}
-            aria-label={collapsed ? 'Collapse Menu' : 'Expand Menu'}
-            onClick={() => setCollapsed((c) => !c)}
-          >
-            {collapsed ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
-            {(collapsed || mobileOpen) && <span>Collapse</span>}
-          </button>
-          <button
-            type="button"
-            className="bgg-ceo-rail-btn"
-            title="Sign Out"
-            aria-label="Sign Out"
+            title="Logout"
+            data-tooltip="Logout"
+            aria-label="Logout"
             onClick={handleLogout}
           >
             <LogOut size={18} />
-            {(collapsed || mobileOpen) && <span>Sign Out</span>}
+            {(collapsed || mobileOpen) && <span>Logout</span>}
           </button>
         </div>
       </aside>

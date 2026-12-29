@@ -187,10 +187,14 @@ describe('CeoDashboard Enterprise Visual Tabs & Interactive Workflows', () => {
       expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
     }
 
-    // Calendar & Right Rail
+    // Calendar & Right Rail (Profile, TODAY'S HOURS + Clock In, Pending Approvals)
     expect(screen.getByRole('grid', { name: 'Executive Calendar' })).toBeInTheDocument();
-    expect(screen.getByText('WORKFORCE PRESENCE TODAY')).toBeInTheDocument();
-    expect(screen.getAllByText('95%').length).toBeGreaterThanOrEqual(1);
+    expect(screen.getByText("TODAY'S HOURS")).toBeInTheDocument();
+    expect(screen.getByText('0h 00m 00s')).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clock In' }));
+    expect(screen.getByRole('button', { name: 'Clock Out' })).toBeInTheDocument();
+    fireEvent.click(screen.getByRole('button', { name: 'Clock Out' }));
+    window.localStorage.removeItem('bgg-ceo-session-CEO-001');
 
     // 1. Attendance Tab
     fireEvent.click(screen.getByRole('button', { name: 'Attendance' }));

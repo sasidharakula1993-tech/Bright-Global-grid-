@@ -955,6 +955,14 @@ export const CeoQuickStatStrip: React.FC<{
   );
 };
 
+function formatDurationHms(ms: number): string {
+  const totalSec = Math.max(0, Math.floor(ms / 1000));
+  const h = Math.floor(totalSec / 3600);
+  const m = String(Math.floor((totalSec % 3600) / 60)).padStart(2, '0');
+  const s = String(totalSec % 60).padStart(2, '0');
+  return `${h}h ${m}m ${s}s`;
+}
+
 export const CeoOverviewGreetingAndRail: React.FC<{
   profile: any;
   summaryCards: any;
@@ -969,30 +977,74 @@ export const CeoOverviewGreetingAndRail: React.FC<{
   const hour = new Date().getHours();
   const greeting = hour < 12 ? 'Good morning' : hour < 17 ? 'Good afternoon' : 'Good evening';
   const pendingCount = Number(summaryCards?.pendingExecutiveApprovals ?? 0);
+  const openTasksCount = Number(overdueTasks) + pendingCount;
+
+  const storageKey = `bgg-ceo-session-${profile?.employee_code ?? 'CEO-001'}`;
+  const todayIso = toIsoDate(new Date());
+
+  const [sessionState, setSessionState] = useState<{
+    date: string;
+    startedAt: number | null;
+    accumulatedMs: number;
+  }>(() => {
+    try {
+      const raw = window.localStorage.getItem(storageKey);
+      if (raw) {
+        const parsed = JSON.parse(raw);
+        if (parsed && parsed.date === todayIso) {
+          return {
+            date: todayIso,
+            startedAt: typeof parsed.startedAt === 'number' ? parsed.startedAt : null,
+            accumulatedMs: typeof parsed.accumulatedMs === 'number' ? parsed.accumulatedMs : 0,
+          };
+        }
+      }
+    } catch {
+      // ignore storage errors in restricted contexts
+    }
+    return { date: todayIso, startedAt: null, accumulatedMs: 0 };
+  });
+
+  const [nowMs, setNowMs] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!sessionState.startedAt) return;
+    const id = window.setInterval(() => setNowMs(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [sessionState.startedAt]);
+
+  const elapsedMs =
+    sessionState.accumulatedMs + (sessionState.startedAt ? Math.max(0, nowMs - sessionState.startedAt) : 0);
+
+  const toggleClock = () => {
+    const ts = Date.now();
+    setNowMs(ts);
+    const next = sessionState.startedAt
+      ? {
+          date: todayIso,
+          startedAt: null,
+          accumulatedMs: sessionState.accumulatedMs + Math.max(0, ts - sessionState.startedAt),
+        }
+      : {
+          date: todayIso,
+          startedAt: ts,
+          accumulatedMs: sessionState.accumulatedMs,
+        };
+    setSessionState(next);
+    try {
+      window.localStorage.setItem(storageKey, JSON.stringify(next));
+    } catch {
+      // ignore storage errors
+    }
+  };
 
   return (
     <>
-      <div style={{ display: 'flex', alignItems: 'flex-end', justifyContent: 'space-between', flexWrap: 'wrap', gap: 14 }}>
-        <div className="bgg-ceo-greeting">
-          <h1>{greeting}, {profile?.full_name ?? 'Chief Executive Officer'}</h1>
-          <p>
-            Welcome, {profile?.full_name ?? 'Chief Executive Officer'} &bull; You have {pendingCount} pending approvals
-            and {overdueTasks} overdue tasks today.
-          </p>
-        </div>
-
-        <div className="bgg-filter-bar" role="group" aria-label="Date range filter">
-          {dateRanges.map((r) => (
-            <button
-              key={r.id}
-              type="button"
-              className={`bgg-filter-pill ${range === r.id ? 'is-active' : ''}`}
-              onClick={() => onRangeChange(r.id)}
-            >
-              {r.label}
-            </button>
-          ))}
-        </div>
+      <div className="bgg-ceo-greeting">
+        <h1>{greeting}, {profile?.full_name ?? 'Chief Executive Officer'}</h1>
+        <p>
+          Welcome, {profile?.full_name ?? 'Chief Executive Officer'} &bull; You have {openTasksCount} open tasks today. Here&apos;s your workday at a glance.
+        </p>
       </div>
 
       <section className="bgg-ceo-overview-grid">
@@ -1025,48 +1077,51 @@ export const CeoOverviewGreetingAndRail: React.FC<{
           </div>
 
           <div className="bgg-ceo-purple-hero">
-            <small>WORKFORCE PRESENCE TODAY</small>
-            <strong>{summaryCards?.overallAttendancePct ?? 0}%</strong>
-            <span style={{ fontSize: '0.8rem', opacity: 0.9 }}>
-              {summaryCards?.totalEmployees ?? 0} total workforce &bull; {summaryCards?.activeProjects ?? 0} active projects
-            </span>
-            <button type="button" className="bgg-ceo-white-pill-btn" onClick={() => onNavigate('attendance')}>
-              View Attendance
+            <div className="bgg-ceo-hours-top">
+              <small>TODAY&apos;S HOURS</small>
+              <span className="bgg-ceo-hours-badge" aria-hidden="true" />
+            </div>
+            <strong>{formatDurationHms(elapsedMs)}</strong>
+            <button type="button" className="bgg-ceo-white-pill-btn" onClick={toggleClock}>
+              {sessionState.startedAt ? 'Clock Out' : 'Clock In'}
             </button>
           </div>
 
           <div className="bgg-ceo-card">
-            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 8 }}>
-              <span style={{ fontSize: '0.82rem', fontWeight: 600, color: 'var(--ceo-muted)' }}>Pending Executive Approvals</span>
+            <div style={{ display: 'flex', alignItems: 'center', justifyContent: 'space-between', marginBottom: 10 }}>
+              <span style={{ fontSize: '0.84rem', fontWeight: 600, color: 'var(--ceo-muted)' }}>Pending Approvals</span>
               <CalendarIcon size={15} color="var(--ceo-muted)" />
             </div>
-            <strong style={{ fontSize: '1.6rem', fontWeight: 800, display: 'block', marginBottom: 10 }}>
-              {pendingCount}
-            </strong>
-            <button type="button" className="bgg-btn-outline" style={{ width: '100%' }} onClick={() => onNavigate('approvals')}>
-              Review Approvals Queue
-            </button>
-          </div>
-
-          <div className="bgg-ceo-card" style={{ display: 'flex', flexDirection: 'column', gap: 8 }}>
-            <span style={{ fontSize: '0.72rem', fontWeight: 700, letterSpacing: '0.06em', color: 'var(--ceo-muted)' }}>
-              QUICK LINKS
-            </span>
-            <button type="button" className="bgg-ceo-quick-link" onClick={() => onNavigate('goals')}>
-              <div><strong>Strategic Goals &amp; OKRs</strong><span>{summaryCards?.strategicGoalsOnTrack ?? 0} goals on track</span></div>
-              <ArrowRight size={15} />
-            </button>
-            <button type="button" className="bgg-ceo-quick-link" onClick={() => onNavigate('risks')}>
-              <div><strong>Risks &amp; Escalations</strong><span>{summaryCards?.criticalIssuesOpen ?? 0} critical open</span></div>
-              <ArrowRight size={15} />
-            </button>
-            <button type="button" className="bgg-ceo-quick-link" onClick={() => onNavigate('departments')}>
-              <div><strong>Department Structure</strong><span>{summaryCards?.activeDepartments ?? 0} departments</span></div>
-              <Building2 size={15} />
-            </button>
+            <div style={{ display: 'flex', alignItems: 'baseline', justifyContent: 'space-between', gap: 10 }}>
+              <div>
+                <strong style={{ fontSize: '1.65rem', fontWeight: 800 }}>{pendingCount}</strong>
+                <span style={{ fontSize: '0.8rem', color: 'var(--ceo-muted)', marginLeft: 6 }}>awaiting review</span>
+              </div>
+              <button type="button" className="bgg-link-btn" onClick={() => onNavigate('approvals')}>
+                Review
+              </button>
+            </div>
           </div>
         </aside>
       </section>
+
+      <div className="bgg-ceo-card" style={{ padding: '12px 18px' }}>
+        <div className="bgg-card-header" style={{ marginBottom: 0, flexWrap: 'wrap', gap: 10 }}>
+          <strong style={{ fontSize: '0.9rem' }}>Reporting Horizon</strong>
+          <div className="bgg-filter-bar" role="group" aria-label="Date range filter">
+            {dateRanges.map((r) => (
+              <button
+                key={r.id}
+                type="button"
+                className={`bgg-filter-pill ${range === r.id ? 'is-active' : ''}`}
+                onClick={() => onRangeChange(r.id)}
+              >
+                {r.label}
+              </button>
+            ))}
+          </div>
+        </div>
+      </div>
     </>
   );
 };

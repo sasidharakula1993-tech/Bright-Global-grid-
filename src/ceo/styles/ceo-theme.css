@@ -46,7 +46,7 @@
 
 /* Compact Left Icon Rail matching Reference Screens */
 .bgg-ceo-portal .bgg-ceo-rail {
-  width: 66px;
+  width: 64px;
   flex-shrink: 0;
   background: var(--ceo-surface);
   border-right: 1px solid var(--ceo-border);
@@ -54,7 +54,7 @@
   flex-direction: column;
   align-items: center;
   justify-content: space-between;
-  padding: 14px 8px;
+  padding: 14px 8px 18px;
   position: sticky;
   top: 0;
   height: 100vh;
@@ -125,6 +125,25 @@
   cursor: pointer;
   transition: background 0.14s ease, color 0.14s ease;
   flex-shrink: 0;
+  position: relative;
+}
+
+.bgg-ceo-portal:not(.is-rail-expanded) .bgg-ceo-rail-btn[data-tooltip]:hover::after {
+  content: attr(data-tooltip);
+  position: absolute;
+  left: calc(100% + 10px);
+  top: 50%;
+  transform: translateY(-50%);
+  background: #111827;
+  color: #FFFFFF;
+  font-size: 0.75rem;
+  font-weight: 600;
+  padding: 6px 11px;
+  border-radius: 8px;
+  white-space: nowrap;
+  box-shadow: 0 8px 20px rgba(17, 24, 39, 0.2);
+  pointer-events: none;
+  z-index: 40;
 }
 
 .bgg-ceo-portal.is-rail-expanded .bgg-ceo-rail-btn {
@@ -270,8 +289,8 @@
 /* Greeting & Overview 2-Column Layout matching Reference 1 */
 .bgg-ceo-portal .bgg-ceo-overview-grid {
   display: grid;
-  grid-template-columns: minmax(0, 1.85fr) minmax(290px, 340px);
-  gap: 22px;
+  grid-template-columns: minmax(0, 1.9fr) minmax(290px, 315px);
+  gap: 24px;
   align-items: start;
 }
 
@@ -347,12 +366,12 @@
 }
 
 .bgg-ceo-portal .bgg-ceo-cal-day {
-  height: 44px;
+  height: 52px;
   border-radius: 10px;
   border: none;
   background: transparent;
   color: var(--ceo-text);
-  font-size: 0.86rem;
+  font-size: 0.88rem;
   font-weight: 600;
   cursor: pointer;
   display: flex;
@@ -455,11 +474,35 @@
   background: linear-gradient(135deg, #8B5CF6 0%, #6C47FF 55%, #4F46E5 100%);
   color: #FFFFFF;
   border-radius: 16px;
-  padding: 18px 20px;
+  padding: 20px;
   box-shadow: 0 12px 26px rgba(108, 71, 255, 0.25);
   display: flex;
   flex-direction: column;
   gap: 12px;
+}
+
+.bgg-ceo-portal .bgg-ceo-hours-top {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+}
+
+.bgg-ceo-portal .bgg-ceo-hours-badge {
+  width: 30px;
+  height: 30px;
+  border-radius: 999px;
+  background: rgba(255, 255, 255, 0.2);
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.bgg-ceo-portal .bgg-ceo-hours-badge::after {
+  content: '';
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: #FFFFFF;
 }
 
 .bgg-ceo-portal .bgg-ceo-purple-hero small {
@@ -467,13 +510,14 @@
   font-weight: 700;
   letter-spacing: 0.06em;
   text-transform: uppercase;
-  opacity: 0.88;
+  opacity: 0.9;
 }
 
 .bgg-ceo-portal .bgg-ceo-purple-hero strong {
   font-size: 1.75rem;
   font-weight: 800;
   line-height: 1.1;
+  font-variant-numeric: tabular-nums;
 }
 
 .bgg-ceo-portal .bgg-ceo-white-pill-btn {
