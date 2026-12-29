@@ -13,10 +13,17 @@ import {
   Users,
 } from 'lucide-react';
 import { ceoApi } from '../services/ceoApi';
+import {
+  CeoAttendanceSection,
+  CeoOverviewGreetingAndRail,
+  CeoQuickStatStrip,
+  HrWorkforceDirectorySection,
+  PayrollInsightsSection,
+} from '../components/CeoVisualSections';
 import type { CeoModuleId } from '../constants/navigation';
 
 interface Props {
-  subView: 'overview' | 'analytics' | 'departments' | 'workforce' | 'projects' | 'financials' | 'goals';
+  subView: 'overview' | 'analytics' | 'departments' | 'workforce' | 'attendance' | 'projects' | 'financials' | 'goals';
   overviewData: Record<string, any> | null;
   range: string;
   onRangeChange: (nextRange: string) => void;
@@ -110,8 +117,11 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
     loadData();
   }, [subView]);
 
+  const summaryCards = overviewData?.summaryCards ?? {};
+  const deptAnalytics = overviewData?.deptAnalytics ?? [];
+
   if ((subView === 'overview' || subView === 'analytics') && overviewData) {
-    const { profile, summaryCards, deptAnalytics, charts, recentAudit, recentDecisions } = overviewData;
+    const { profile, charts, recentAudit, recentDecisions } = overviewData;
     const cards: Array<{
       label: string;
       value: string | number;
@@ -140,61 +150,22 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
 
     return (
       <div className="bgg-module-stack">
-        <section className="bgg-welcome-banner bgg-exec-hero-banner">
-          <div className="bgg-welcome-main">
-            <div className="bgg-welcome-badge"><span>BRIGHT GRID GLOBAL &bull; OFFICE OF THE CHIEF EXECUTIVE OFFICER</span></div>
-            <h2>Welcome, {profile?.full_name}</h2>
-            <p className="bgg-welcome-meta">
-              <span><strong>Executive ID:</strong> {profile?.employee_code}</span>
-              <span>&bull;</span>
-              <span><strong>Authority:</strong> Enterprise-Wide Governance &amp; Operations</span>
-              <span>&bull;</span>
-              <span><strong>Date:</strong> {profile?.currentDate}</span>
-            </p>
-          </div>
-          <div className="bgg-inline-actions">
-            <button type="button" className="bgg-btn-outline" onClick={() => onNavigate('approvals')}>Approvals Queue</button>
-            <button type="button" className="bgg-btn-outline" onClick={() => onNavigate('goals')}>Strategic OKRs</button>
-            <button type="button" className="bgg-btn-outline" onClick={() => onNavigate('announcements')}>Broadcast Notice</button>
-            <button type="button" className="bgg-btn-outline" onClick={() => onNavigate('reports')}>Board Reports</button>
-          </div>
-        </section>
+        <CeoOverviewGreetingAndRail
+          profile={profile}
+          summaryCards={summaryCards}
+          overdueTasks={Number(taskBreak.overdue ?? 0)}
+          range={range}
+          onRangeChange={onRangeChange}
+          dateRanges={DATE_RANGES}
+          meetings={overviewData?.recentMeetings ?? []}
+          decisions={recentDecisions ?? []}
+          onNavigate={onNavigate}
+        />
 
-        <div className="bgg-card" style={{ padding: '12px 18px' }}>
-          <div className="bgg-card-header" style={{ marginBottom: 0 }}>
-            <strong>Reporting Horizon</strong>
-            <div className="bgg-filter-bar" role="group" aria-label="Date range filter">
-              {DATE_RANGES.map((r) => (
-                <button
-                  key={r.id}
-                  type="button"
-                  className={`bgg-filter-pill ${range === r.id ? 'is-active' : ''}`}
-                  onClick={() => onRangeChange(r.id)}
-                >
-                  {r.label}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        <section className="bgg-kpi-grid" aria-label="CEO Enterprise Summary">
-          {cards.map((c) => {
-            const Icon = c.icon;
-            return (
-              <button key={c.label} type="button" className={`bgg-kpi-card ${c.accent ? 'is-accent' : ''}`} onClick={() => onNavigate(c.target)}>
-                <div className="bgg-kpi-top">
-                  <span className="bgg-kpi-label">{c.label}</span>
-                  <span className="bgg-kpi-icon"><Icon size={18} /></span>
-                </div>
-                <strong className="bgg-kpi-value">{c.value}</strong>
-              </button>
-            );
-          })}
-        </section>
+        <CeoQuickStatStrip cards={cards} onNavigate={onNavigate} />
 
         <section className="bgg-two-col">
-          <div className="bgg-card">
+          <div className="bgg-ceo-card">
             <div className="bgg-card-header">
               <h3>Financial &amp; Budget Snapshot</h3>
               <button type="button" className="bgg-link-btn" onClick={() => onNavigate('financials')}>Open Financial Oversight</button>
@@ -209,7 +180,13 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
                 <div key={b.label} className="bgg-bar-col">
                   <span className="bgg-bar-value">${Math.round(b.val / 1000)}k</span>
                   <div className="bgg-bar-track">
-                    <div className="bgg-bar-fill" style={{ height: `${Math.max(8, Math.round((b.val / maxFin) * 100))}%` }} />
+                    <div
+                      className="bgg-bar-fill"
+                      style={{
+                        height: `${Math.max(8, Math.round((b.val / maxFin) * 100))}%`,
+                        background: 'linear-gradient(180deg, #8B5CF6 0%, #6C47FF 100%)',
+                      }}
+                    />
                   </div>
                   <span className="bgg-bar-label">{b.label}</span>
                 </div>
@@ -217,7 +194,7 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="bgg-card">
+          <div className="bgg-ceo-card">
             <div className="bgg-card-header">
               <h3>Enterprise Task Execution</h3>
               <button type="button" className="bgg-link-btn" onClick={() => onNavigate('projects')}>View Portfolio</button>
@@ -230,7 +207,7 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
                   cy="60"
                   r="46"
                   fill="none"
-                  stroke="#1264D8"
+                  stroke="#6C47FF"
                   strokeWidth="14"
                   strokeDasharray={`${Math.round((compPct / 100) * 289)} 289`}
                   transform="rotate(-90 60 60)"
@@ -248,7 +225,7 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
           </div>
         </section>
 
-        <section className="bgg-card">
+        <section className="bgg-ceo-card">
           <div className="bgg-card-header">
             <h3>Cross-Department Performance &amp; Budget Comparison</h3>
             <button type="button" className="bgg-btn-secondary" onClick={() => onNavigate('departments')}>Manage Departments</button>
@@ -279,7 +256,7 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
         </section>
 
         <section className="bgg-two-col">
-          <div className="bgg-card">
+          <div className="bgg-ceo-card">
             <div className="bgg-card-header"><h3>Recent Executive Decisions</h3></div>
             <div className="bgg-list-stack">
               {(recentDecisions ?? []).map((d: any, idx: number) => (
@@ -292,7 +269,7 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
             </div>
           </div>
 
-          <div className="bgg-card">
+          <div className="bgg-ceo-card">
             <div className="bgg-card-header"><h3>Enterprise Governance Audit Feed</h3></div>
             <div className="bgg-list-stack">
               {(recentAudit ?? []).map((a: any, idx: number) => (
@@ -312,6 +289,10 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
   return (
     <div className="bgg-module-stack">
       {feedback && <div className={`bgg-feedback bgg-feedback-${feedback.type}`}>{feedback.text}</div>}
+
+      {subView === 'attendance' && (
+        <CeoAttendanceSection overviewData={overviewData} onNavigate={onNavigate} />
+      )}
 
       {subView === 'departments' && (
         <>
@@ -401,71 +382,22 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
       )}
 
       {subView === 'workforce' && (
-        <>
-          <section className="bgg-kpi-grid">
-            <div className="bgg-kpi-card is-accent"><span className="bgg-kpi-label">Total Active Directory</span><strong className="bgg-kpi-value">{workforce.stats.total}</strong></div>
-            <div className="bgg-kpi-card"><span className="bgg-kpi-label">Checked In Today</span><strong className="bgg-kpi-value">{workforce.stats.presentToday}</strong></div>
-            <div className="bgg-kpi-card"><span className="bgg-kpi-label">Approved Leave Today</span><strong className="bgg-kpi-value">{workforce.stats.onLeaveToday}</strong></div>
-          </section>
-
-          <section className="bgg-card">
-            <div className="bgg-card-header">
-              <div>
-                <h3>Enterprise Workforce Directory (Executive Governance)</h3>
-                <p className="bgg-muted">Confidential personal &amp; payroll fields are privacy-protected under HR/Finance governance.</p>
-              </div>
-              <div className="bgg-inline-actions">
-                <input className="bgg-search-input" type="search" placeholder="Filter by name, ID, role..." value={wfSearch} onChange={(e) => setWfSearch(e.target.value)} />
-                <select className="bgg-input bgg-compact-select" value={wfDeptFilter} onChange={(e) => setWfDeptFilter(e.target.value)}>
-                  <option value="All">All Departments</option>
-                  {Array.from(new Set(workforce.employees.map((w) => w.department_name))).map((dn) => (
-                    <option key={dn} value={dn}>{dn}</option>
-                  ))}
-                </select>
-              </div>
-            </div>
-            <div className="bgg-table-wrap">
-              <table className="bgg-table">
-                <thead><tr><th>Employee ID</th><th>Name</th><th>Department</th><th>Role</th><th>Reporting Manager</th><th>Reassign Reporting</th></tr></thead>
-                <tbody>
-                  {workforce.employees
-                    .filter((w) => (wfDeptFilter === 'All' || w.department_name === wfDeptFilter) && (!wfSearch.trim() || `${w.full_name} ${w.employee_code} ${w.designation} ${w.role}`.toLowerCase().includes(wfSearch.toLowerCase())))
-                    .map((w) => (
-                      <tr key={w.id}>
-                        <td>{w.employee_code}</td>
-                        <td><strong>{w.full_name}</strong><div className="bgg-table-sub">{w.designation}</div></td>
-                        <td>{w.department_name}</td>
-                        <td><span className="bgg-badge is-blue">{w.role}</span></td>
-                        <td>{w.reporting_manager_name}</td>
-                        <td>
-                          <div className="bgg-inline-actions">
-                            <input
-                              className="bgg-input"
-                              placeholder="New manager..."
-                              value={mgrEditMap[w.id] ?? ''}
-                              onChange={(e) => setMgrEditMap({ ...mgrEditMap, [w.id]: e.target.value })}
-                            />
-                            <button
-                              type="button"
-                              className="bgg-btn-outline"
-                              onClick={async () => {
-                                if (!mgrEditMap[w.id]?.trim()) return;
-                                await ceoApi.updateReportingLine(w.id, mgrEditMap[w.id].trim());
-                                setFeedback({ type: 'ok', text: `Updated reporting manager for ${w.full_name}.` });
-                                await loadData();
-                              }}
-                            >
-                              Update
-                            </button>
-                          </div>
-                        </td>
-                      </tr>
-                    ))}
-                </tbody>
-              </table>
-            </div>
-          </section>
-        </>
+        <HrWorkforceDirectorySection
+          workforce={workforce}
+          deptAnalytics={deptAnalytics ?? []}
+          wfSearch={wfSearch}
+          setWfSearch={setWfSearch}
+          wfDeptFilter={wfDeptFilter}
+          setWfDeptFilter={setWfDeptFilter}
+          mgrEditMap={mgrEditMap}
+          setMgrEditMap={setMgrEditMap}
+          onUpdateReportingLine={async (employeeId, reportingManagerName) => {
+            await ceoApi.updateReportingLine(employeeId, reportingManagerName);
+            setFeedback({ type: 'ok', text: `Updated reporting manager to ${reportingManagerName}.` });
+            await loadData();
+          }}
+          onNavigate={onNavigate}
+        />
       )}
 
       {subView === 'projects' && (
@@ -546,7 +478,14 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
 
       {subView === 'financials' && (
         <>
-          <section className="bgg-card">
+          <PayrollInsightsSection
+            summaryCards={summaryCards}
+            deptAnalytics={deptAnalytics ?? []}
+            finOversight={finOversight}
+            onNavigate={onNavigate}
+          />
+
+          <section className="bgg-ceo-card">
             <div className="bgg-card-header">
               <div>
                 <h3>Executive Financial Oversight &amp; Treasury Summary</h3>

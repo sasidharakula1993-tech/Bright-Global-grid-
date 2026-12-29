@@ -1,6 +1,7 @@
 import React, { useEffect, useState } from 'react';
 import { Download } from 'lucide-react';
 import { ceoApi } from '../services/ceoApi';
+import { ItRiskDashboardSection } from '../components/CeoVisualSections';
 import type { CeoModuleId } from '../constants/navigation';
 import { AccountSecurityPanel } from '../../components/AccountSecurityPanel';
 
@@ -198,43 +199,15 @@ export const CeoGovernanceModule: React.FC<Props> = ({ subView, darkMode, onTogg
       )}
 
       {subView === 'risks' && (
-        <>
-          <section className="bgg-card">
-            <div className="bgg-card-header"><h3>Company-Wide Critical Operational Issues</h3></div>
-            <div className="bgg-list-stack">
-              {risks.issues.map((i) => (
-                <div key={`iss-${i.id}`} className="bgg-list-item">
-                  <div><strong>[{i.priority}] {i.title}</strong><p>{i.department_name} &bull; {i.description}</p></div>
-                  <select
-                    className="bgg-input bgg-compact-select"
-                    value={i.status}
-                    onChange={async (e) => {
-                      await ceoApi.updateIssueStatus(i.id, e.target.value);
-                      setFeedback({ type: 'ok', text: `Risk status updated to ${e.target.value}.` });
-                      await loadData();
-                      onChanged();
-                    }}
-                  >
-                    <option>Open</option><option>Investigating</option><option>In Progress</option><option>Blocked</option><option>Resolved</option><option>Closed</option>
-                  </select>
-                </div>
-              ))}
-              {risks.issues.length === 0 && <p className="bgg-muted">No open operational risks.</p>}
-            </div>
-          </section>
-
-          <section className="bgg-card">
-            <div className="bgg-card-header"><h3>Department Escalations</h3></div>
-            <div className="bgg-list-stack">
-              {risks.escalations.map((e) => (
-                <div key={`esc-${e.id}`} className="bgg-list-item">
-                  <div><strong>{e.subject}</strong><p>{e.department_name} ({e.manager_name}) &bull; {e.details}</p></div>
-                  <span className="bgg-badge is-blue">{e.status}</span>
-                </div>
-              ))}
-            </div>
-          </section>
-        </>
+        <ItRiskDashboardSection
+          risks={risks}
+          onStatusChange={async (issueId, status) => {
+            await ceoApi.updateIssueStatus(issueId, status);
+            setFeedback({ type: 'ok', text: `Risk status updated to ${status}.` });
+            await loadData();
+            onChanged();
+          }}
+        />
       )}
 
       {subView === 'announcements' && (

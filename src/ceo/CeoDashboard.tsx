@@ -2,7 +2,6 @@ import React, { useEffect, useState } from 'react';
 import {
   Bell,
   ChevronDown,
-  ChevronRight,
   LogOut,
   Menu,
   Moon,
@@ -16,10 +15,11 @@ import {
 } from 'lucide-react';
 import { BrandLogo } from '../components/BrandLogo';
 import { ErrorBoundary } from '../components/ErrorBoundary';
-import { CEO_NAV_ITEMS, getCeoModuleMeta, type CeoModuleId } from './constants/navigation';
+import { CEO_NAV_ITEMS, CEO_TOP_TABS, getCeoModuleMeta, type CeoModuleId } from './constants/navigation';
 import { ceoApi } from './services/ceoApi';
 import { CeoOverviewStrategyModule } from './modules/CeoOverviewStrategyModule';
 import { CeoGovernanceModule } from './modules/CeoGovernanceModule';
+import './styles/ceo-theme.css';
 
 export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
   const [activeModule, setActiveModule] = useState<CeoModuleId>('overview');
@@ -91,6 +91,7 @@ export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =
       activeModule === 'analytics' ||
       activeModule === 'departments' ||
       activeModule === 'workforce' ||
+      activeModule === 'attendance' ||
       activeModule === 'projects' ||
       activeModule === 'financials' ||
       activeModule === 'goals'
@@ -117,108 +118,130 @@ export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =
   };
 
   return (
-    <div className={`bgg-portal-shell ${collapsed ? 'is-collapsed' : ''} ${darkMode ? 'is-dark' : ''}`}>
+    <div className={`bgg-ceo-portal ${collapsed ? 'is-rail-expanded' : ''} ${darkMode ? 'is-dark' : ''}`}>
       {mobileOpen && <div className="bgg-mobile-backdrop" onClick={() => setMobileOpen(false)} aria-hidden="true" />}
 
-      <aside className={`bgg-sidebar ${mobileOpen ? 'is-mobile-open' : ''}`} aria-label="CEO Sidebar Navigation">
-        <div className="bgg-sidebar-brand">
-          <div className="bgg-inline-icon-text">
-            <BrandLogo size={34} />
-            {!collapsed && (
-              <div>
-                <div className="bgg-sidebar-title">BRIGHT GRID GLOBAL</div>
-                <div className="bgg-sidebar-sub">Executive Command</div>
+      <aside className={`bgg-ceo-rail ${mobileOpen ? 'is-mobile-open' : ''}`} aria-label="CEO Sidebar Navigation">
+        <div style={{ width: '100%', display: 'flex', flexDirection: 'column', flex: 1, minHeight: 0 }}>
+          <div className="bgg-ceo-rail-brand">
+            <BrandLogo size={30} />
+            {(collapsed || mobileOpen) && (
+              <div className="bgg-ceo-rail-brand-text">
+                <strong>BRIGHT GRID</strong>
+                <span>CEO Workspace</span>
               </div>
             )}
+            <button type="button" className="bgg-icon-btn bgg-mobile-close" onClick={() => setMobileOpen(false)} aria-label="Close menu">
+              <X size={18} />
+            </button>
           </div>
-          <button type="button" className="bgg-icon-btn bgg-mobile-close" onClick={() => setMobileOpen(false)} aria-label="Close menu">
-            <X size={18} />
-          </button>
+
+          <nav className="bgg-ceo-rail-nav">
+            {CEO_NAV_ITEMS.filter((item) => item.id !== 'logout').map((item) => {
+              const Icon = item.icon;
+              return (
+                <button
+                  key={item.id}
+                  type="button"
+                  title={item.label}
+                  aria-label={item.label}
+                  className={`bgg-ceo-rail-btn ${activeModule === item.id ? 'is-active' : ''}`}
+                  onClick={() => navigateTo(item.id as CeoModuleId)}
+                >
+                  <Icon size={18} />
+                  {(collapsed || mobileOpen) && <span>{item.label}</span>}
+                </button>
+              );
+            })}
+          </nav>
         </div>
 
-        <nav className="bgg-sidebar-nav">
-          {CEO_NAV_ITEMS.map((item) => {
-            const Icon = item.icon;
-            return (
-              <button
-                key={item.id}
-                type="button"
-                title={item.label}
-                className={`bgg-nav-item ${activeModule === item.id ? 'is-active' : ''}`}
-                onClick={() => (item.id === 'logout' ? handleLogout() : navigateTo(item.id))}
-              >
-                <Icon size={18} />
-                {!collapsed && <span>{item.label}</span>}
-              </button>
-            );
-          })}
-        </nav>
-
-        <div className="bgg-sidebar-footer">
-          <button type="button" className="bgg-collapse-btn" onClick={() => setCollapsed((c) => !c)}>
-            {collapsed ? <PanelLeftOpen size={18} /> : <PanelLeftClose size={18} />}
-            {!collapsed && <span>Collapse Menu</span>}
+        <div className="bgg-ceo-rail-footer">
+          <button
+            type="button"
+            className="bgg-ceo-rail-btn"
+            title={collapsed ? 'Collapse Menu' : 'Expand Menu'}
+            aria-label={collapsed ? 'Collapse Menu' : 'Expand Menu'}
+            onClick={() => setCollapsed((c) => !c)}
+          >
+            {collapsed ? <PanelLeftClose size={18} /> : <PanelLeftOpen size={18} />}
+            {(collapsed || mobileOpen) && <span>Collapse</span>}
+          </button>
+          <button
+            type="button"
+            className="bgg-ceo-rail-btn"
+            title="Sign Out"
+            aria-label="Sign Out"
+            onClick={handleLogout}
+          >
+            <LogOut size={18} />
+            {(collapsed || mobileOpen) && <span>Sign Out</span>}
           </button>
         </div>
       </aside>
 
-      <div className="bgg-portal-main">
-        <header className="bgg-topbar">
-          <div className="bgg-topbar-left">
+      <div className="bgg-ceo-main">
+        <header className="bgg-ceo-topbar">
+          <div style={{ display: 'flex', alignItems: 'center', gap: 10, minWidth: 0, flex: 1 }}>
             <button type="button" className="bgg-icon-btn bgg-mobile-trigger" onClick={() => setMobileOpen(true)} aria-label="Open menu">
               <Menu size={20} />
             </button>
-            <nav className="bgg-breadcrumb" aria-label="Breadcrumb">
-              <span>Bright Grid Global</span>
-              <ChevronRight size={14} />
-              <span>{meta.group}</span>
-              <ChevronRight size={14} />
-              <strong>{meta.label}</strong>
+            <nav className="bgg-ceo-tabs" aria-label="Executive Top Navigation Tabs">
+              {CEO_TOP_TABS.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  className={`bgg-ceo-tab ${activeModule === tab.module ? 'is-active' : ''}`}
+                  onClick={() => navigateTo(tab.module)}
+                >
+                  {tab.label}
+                </button>
+              ))}
             </nav>
           </div>
 
-          <div className="bgg-topbar-search-wrap">
-            <div className="bgg-topbar-search">
-              <Search size={15} />
-              <input
-                type="search"
-                aria-label="Global enterprise search"
-                placeholder="Search employees, departments, projects, OKRs..."
-                value={searchQuery}
-                onFocus={() => setSearchOpen(true)}
-                onChange={(e) => {
-                  setSearchQuery(e.target.value);
-                  setSearchOpen(true);
-                }}
-              />
-            </div>
-            {searchOpen && searchQuery.trim() && (
-              <div className="bgg-search-dropdown">
-                {searchResults.length === 0 ? (
-                  <div className="bgg-search-empty">No matching enterprise records found.</div>
-                ) : (
-                  searchResults.map((res, idx) => (
-                    <button
-                      key={`${res.kind}-${idx}`}
-                      type="button"
-                      className="bgg-search-item"
-                      onClick={() => {
-                        setSearchQuery('');
-                        navigateTo(res.module as CeoModuleId);
-                      }}
-                    >
-                      <strong>{res.title}</strong>
-                      <span>
-                        {res.kind} &bull; {res.subtitle}
-                      </span>
-                    </button>
-                  ))
-                )}
+          <div className="bgg-ceo-topbar-right">
+            <div className="bgg-topbar-search-wrap">
+              <div className="bgg-ceo-search-pill">
+                <Search size={15} />
+                <input
+                  type="search"
+                  aria-label="Global enterprise search"
+                  placeholder="Search employees..."
+                  value={searchQuery}
+                  onFocus={() => setSearchOpen(true)}
+                  onChange={(e) => {
+                    setSearchQuery(e.target.value);
+                    setSearchOpen(true);
+                  }}
+                />
               </div>
-            )}
-          </div>
+              {searchOpen && searchQuery.trim() && (
+                <div className="bgg-search-dropdown">
+                  {searchResults.length === 0 ? (
+                    <div className="bgg-search-empty">No matching enterprise records found.</div>
+                  ) : (
+                    searchResults.map((res, idx) => (
+                      <button
+                        key={`${res.kind}-${idx}`}
+                        type="button"
+                        className="bgg-search-item"
+                        onClick={() => {
+                          setSearchQuery('');
+                          navigateTo(res.module as CeoModuleId);
+                        }}
+                      >
+                        <strong>{res.title}</strong>
+                        <span>
+                          {res.kind} &bull; {res.subtitle}
+                        </span>
+                      </button>
+                    ))
+                  )}
+                </div>
+              )}
+            </div>
 
-          <div className="bgg-topbar-right">
             <button
               type="button"
               className="bgg-icon-btn"
@@ -308,9 +331,9 @@ export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =
           </div>
         </header>
 
-        <main className="bgg-workspace">
+        <main className="bgg-ceo-workspace">
           {overviewError && (
-            <div className="bgg-banner is-error" role="alert" style={{ marginBottom: 14 }}>
+            <div className="bgg-banner is-error" role="alert" style={{ marginBottom: 4 }}>
               <span>{overviewError}</span>
               <button type="button" className="bgg-btn-outline" onClick={() => loadOverview(range)}>
                 Retry

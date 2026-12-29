@@ -6,6 +6,7 @@ import {
   Building2,
   Calendar,
   CheckSquare,
+  Clock,
   FolderKanban,
   Landmark,
   LayoutDashboard,
@@ -23,6 +24,7 @@ export type CeoModuleId =
   | 'analytics'
   | 'departments'
   | 'workforce'
+  | 'attendance'
   | 'projects'
   | 'financials'
   | 'goals'
@@ -42,11 +44,31 @@ export interface CeoNavItem {
   group: string;
 }
 
+export interface CeoTopTabItem {
+  id: string;
+  label: string;
+  module: CeoModuleId;
+}
+
+export const CEO_TOP_TABS: CeoTopTabItem[] = [
+  { id: 'tab-dashboard', label: 'DASHBOARD', module: 'overview' },
+  { id: 'tab-hr', label: 'HR', module: 'workforce' },
+  { id: 'tab-projects', label: 'Projects', module: 'projects' },
+  { id: 'tab-attendance', label: 'Attendance', module: 'attendance' },
+  { id: 'tab-payroll', label: 'Payroll', module: 'financials' },
+  { id: 'tab-leave', label: 'Leave', module: 'approvals' },
+  { id: 'tab-it', label: 'IT', module: 'risks' },
+  { id: 'tab-accounts', label: 'Accounts', module: 'departments' },
+  { id: 'tab-tasks', label: 'Task Management', module: 'analytics' },
+  { id: 'tab-crew', label: 'Crew', module: 'meetings' },
+];
+
 export const CEO_NAV_ITEMS: CeoNavItem[] = [
   { id: 'overview', label: 'Executive Overview', icon: LayoutDashboard, group: 'Command Center' },
   { id: 'analytics', label: 'Company Analytics', icon: LineChart, group: 'Command Center' },
   { id: 'departments', label: 'Department Overview', icon: Building2, group: 'Organization' },
   { id: 'workforce', label: 'Workforce & Leadership', icon: Users, group: 'Organization' },
+  { id: 'attendance', label: 'Attendance Overview', icon: Clock, group: 'Operations' },
   { id: 'projects', label: 'Project Portfolio', icon: FolderKanban, group: 'Operations' },
   { id: 'financials', label: 'Financial Overview', icon: Landmark, group: 'Operations' },
   { id: 'goals', label: 'Strategic Goals & OKRs', icon: Target, group: 'Strategy & Governance' },
