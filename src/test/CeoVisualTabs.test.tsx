@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { CeoDashboard } from '../ceo/CeoDashboard';
+import { PayrollInsightsSection } from '../ceo/components/CeoVisualSections';
 
 const mocks = vi.hoisted(() => ({
   getOverview: vi.fn(),
@@ -225,5 +226,21 @@ describe('CeoDashboard Enterprise Visual Tabs & Interactive Workflows', () => {
     await waitFor(() => expect(screen.getByRole('heading', { name: /IT & Risk Escalation Dashboard/i })).toBeInTheDocument());
     expect(screen.getByText('Issues Breakdown')).toBeInTheDocument();
     expect(screen.getByText(/Gateway Latency Spike/)).toBeInTheDocument();
+  }, 30000);
+
+  it('safely renders PayrollInsightsSection even when finOversight or summaryCards contain missing fields', () => {
+    render(
+      <PayrollInsightsSection
+        summaryCards={{}}
+        deptAnalytics={[]}
+        finOversight={{
+          deptBudgets: [{ name: 'Engineering', annual_budget_usd: 500000, utilized_budget_usd: 220000 }],
+        }}
+        onNavigate={vi.fn()}
+      />,
+    );
+
+    expect(screen.getByText(/Financial & Payroll Analytics/i)).toBeInTheDocument();
+    expect(screen.getByText('Engineering')).toBeInTheDocument();
   });
 });

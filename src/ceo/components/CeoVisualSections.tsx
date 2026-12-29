@@ -336,26 +336,32 @@ export const PayrollInsightsSection: React.FC<{
   summaryCards: any;
   deptAnalytics: any[];
   finOversight: {
-    payrollSummary: any[];
-    revenueEntries: any[];
-    recentInvoices: any[];
+    deptBudgets?: any[];
+    payrollSummary?: any[];
+    revenueEntries?: any[];
+    recentInvoices?: any[];
   };
   onNavigate: (m: CeoModuleId) => void;
 }> = ({ summaryCards, deptAnalytics, finOversight, onNavigate }) => {
   const [chartTab, setChartTab] = useState<'budget' | 'utilized' | 'payroll'>('budget');
 
+  const payrollSummary = finOversight?.payrollSummary ?? [];
+  const revenueEntries = finOversight?.revenueEntries ?? [];
+  const recentInvoices = finOversight?.recentInvoices ?? [];
+  const deptRows = (deptAnalytics?.length ? deptAnalytics : finOversight?.deptBudgets) ?? [];
+
   const bars = useMemo(() => {
     if (chartTab === 'payroll') {
-      return finOversight.payrollSummary.slice(0, 6).map((p) => ({
-        label: p.cycle_code,
+      return payrollSummary.slice(0, 6).map((p: any) => ({
+        label: p.cycle_code ?? 'CYCLE',
         value: Number(p.total_gross_usd || 0),
       }));
     }
-    return deptAnalytics.slice(0, 6).map((d: any) => ({
-      label: d.code || d.name,
+    return deptRows.slice(0, 6).map((d: any) => ({
+      label: d.code || d.name || 'DEPT',
       value: Number(chartTab === 'budget' ? d.annual_budget_usd : d.utilized_budget_usd) || 0,
     }));
-  }, [chartTab, deptAnalytics, finOversight.payrollSummary]);
+  }, [chartTab, deptRows, payrollSummary]);
 
   const maxBar = Math.max(1, ...bars.map((b) => b.value));
   const annualBudget = Number(summaryCards?.annualBudgetTotal || summaryCards?.availableBudget || 0);
@@ -371,7 +377,7 @@ export const PayrollInsightsSection: React.FC<{
             <span className="bgg-ceo-kpi-icon-sq is-green"><DollarSign size={16} /></span>
           </div>
           <strong className="bgg-ceo-kpi-num">${Number(summaryCards?.companyRevenue || 0).toLocaleString()}</strong>
-          <span className="bgg-ceo-kpi-sub">{finOversight.revenueEntries.length} recorded streams</span>
+          <span className="bgg-ceo-kpi-sub">{revenueEntries.length} recorded streams</span>
         </div>
 
         <div className="bgg-ceo-kpi-white">
@@ -442,8 +448,8 @@ export const PayrollInsightsSection: React.FC<{
           </span>
           <h3 style={{ marginTop: 10 }}>Executive Treasury Brief</h3>
           <p>
-            Tracking {finOversight.payrollSummary.length} payroll cycles, {finOversight.recentInvoices.length} recent
-            invoices, and {utilPct}% budget utilization across {deptAnalytics.length} departments.
+            Tracking {payrollSummary.length} payroll cycles, {recentInvoices.length} recent
+            invoices, and {utilPct}% budget utilization across {deptRows.length} departments.
           </p>
         </div>
         <button type="button" className="bgg-ceo-white-pill-btn" onClick={() => onNavigate('reports')}>

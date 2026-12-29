@@ -42,10 +42,23 @@ export const ceoApi = {
       method: 'PATCH',
       body: JSON.stringify(payload),
     }),
-  getFinancialOversight: () =>
-    request<{ deptBudgets: any[]; payrollSummary: any[]; recentInvoices: any[]; revenueEntries: any[] }>(
-      '/api/ceo/financial-oversight',
-    ),
+  getFinancialOversight: async () => {
+    const res = await request<Record<string, any>>('/api/ceo/financial-oversight');
+    return {
+      deptBudgets: Array.isArray(res?.deptBudgets) ? res.deptBudgets : [],
+      payrollSummary: Array.isArray(res?.payrollSummary)
+        ? res.payrollSummary
+        : Array.isArray(res?.payrollCycles)
+          ? res.payrollCycles
+          : [],
+      recentInvoices: Array.isArray(res?.recentInvoices)
+        ? res.recentInvoices
+        : Array.isArray(res?.invoices)
+          ? res.invoices
+          : [],
+      revenueEntries: Array.isArray(res?.revenueEntries) ? res.revenueEntries : [],
+    };
+  },
   getGoals: () => request<{ goals: any[] }>('/api/ceo/goals'),
   createGoal: (payload: {
     title: string;
@@ -66,10 +79,29 @@ export const ceoApi = {
       body: JSON.stringify(payload),
     }),
   deleteGoal: (id: EntityId) => request<{ ok: boolean }>(`/api/ceo/goals/${id}`, { method: 'DELETE' }),
-  getApprovals: () =>
-    request<{ proposals: any[]; pdoRequests: any[]; deptBudgetRequests: any[]; escalations: any[]; decisions: any[] }>(
-      '/api/ceo/approvals',
-    ),
+  getApprovals: async () => {
+    const res = await request<Record<string, any>>('/api/ceo/approvals');
+    return {
+      proposals: (Array.isArray(res?.proposals) ? res.proposals : []).map((p: any) => ({
+        ...p,
+        proposal_code: p.proposal_code ?? p.proposalCode ?? '',
+        decision_notes: p.decision_notes ?? p.decisionNotes ?? '',
+      })),
+      pdoRequests: (Array.isArray(res?.pdoRequests) ? res.pdoRequests : []).map((r: any) => ({
+        ...r,
+        request_type: r.request_type ?? r.requestType ?? 'PDO Request',
+      })),
+      deptBudgetRequests: Array.isArray(res?.deptBudgetRequests) ? res.deptBudgetRequests : [],
+      escalations: Array.isArray(res?.escalations) ? res.escalations : [],
+      decisions: (Array.isArray(res?.decisions) ? res.decisions : []).map((d: any) => ({
+        ...d,
+        entity_type: d.entity_type ?? d.entityType ?? '',
+        entity_id: d.entity_id ?? d.entityId ?? '',
+        decided_by_name: d.decided_by_name ?? d.decidedByName ?? '',
+        created_at: d.created_at ?? d.createdAt ?? '',
+      })),
+    };
+  },
   decideApproval: (
     kind: 'proposal' | 'pdo-request' | 'dept-budget' | 'escalation',
     id: EntityId,
@@ -86,11 +118,26 @@ export const ceoApi = {
       method: 'PATCH',
       body: JSON.stringify({ status }),
     }),
-  getCommunication: () => request<{ announcements: any[]; meetings: any[] }>('/api/ceo/communication'),
+  getCommunication: async () => {
+    const res = await request<Record<string, any>>('/api/ceo/communication');
+    return {
+      announcements: (Array.isArray(res?.announcements) ? res.announcements : []).map((a: any) => ({
+        ...a,
+        body: a.body ?? a.content ?? '',
+        author_name: a.author_name ?? a.authorName ?? 'CEO Office',
+      })),
+      meetings: (Array.isArray(res?.meetings) ? res.meetings : []).map((m: any) => ({
+        ...m,
+        start_datetime: m.start_datetime ?? m.startDatetime ?? m.meeting_date ?? '',
+        organizer_name: m.organizer_name ?? m.organizerName ?? 'CEO Office',
+        meeting_link: m.meeting_link ?? m.meetingLink ?? '',
+      })),
+    };
+  },
   postAnnouncement: (title: string, content: string, priority: 'Normal' | 'High', scope: 'Company' | 'Notice' | 'News' = 'Company') =>
     request<{ announcement: any }>('/api/ceo/announcements', {
       method: 'POST',
-      body: JSON.stringify({ title, content, priority, scope }),
+      body: JSON.stringify({ title, content, body: content, priority, scope }),
     }),
   scheduleMeeting: (payload: {
     title: string;
@@ -103,12 +150,32 @@ export const ceoApi = {
   }) =>
     request<{ meeting: any }>('/api/ceo/meetings', {
       method: 'POST',
-      body: JSON.stringify(payload),
+      body: JSON.stringify({
+        ...payload,
+        startDatetime: `${payload.meetingDate}T${payload.startTime || '10:00'}`,
+        endDatetime: payload.endTime ? `${payload.meetingDate}T${payload.endTime}` : undefined,
+      }),
     }),
   getNotifications: () => request<{ notifications: any[] }>('/api/ceo/notifications'),
   markNotificationRead: (id: EntityId | 'all') =>
     request<{ ok: boolean }>(`/api/ceo/notifications/${id}/read`, { method: 'PATCH' }),
-  getProfile: () => request<{ profile: any; loginHistory: any[]; auditTrail: any[] }>('/api/ceo/profile'),
+  getProfile: async () => {
+    const res = await request<Record<string, any>>('/api/ceo/profile');
+    return {
+      profile: res?.profile ?? null,
+      loginHistory: (Array.isArray(res?.loginHistory) ? res.loginHistory : []).map((h: any) => ({
+        ...h,
+        ip_address: h.ip_address ?? h.ipAddress ?? '',
+        created_at: h.created_at ?? h.createdAt ?? '',
+      })),
+      auditTrail: (Array.isArray(res?.auditTrail) ? res.auditTrail : []).map((a: any) => ({
+        ...a,
+        entity_type: a.entity_type ?? a.entityType ?? '',
+        entity_id: a.entity_id ?? a.entityId ?? '',
+        created_at: a.created_at ?? a.createdAt ?? '',
+      })),
+    };
+  },
   updateProfile: (payload: { workLocation?: string; phone?: string }) =>
     request<{ profile: any }>('/api/ceo/profile', {
       method: 'PATCH',

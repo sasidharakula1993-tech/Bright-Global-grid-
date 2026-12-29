@@ -496,11 +496,14 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
               <table className="bgg-table">
                 <thead><tr><th>Cycle</th><th>Period</th><th>Gross Payroll</th><th>Net Payroll</th><th>Status</th></tr></thead>
                 <tbody>
-                  {finOversight.payrollSummary.map((p) => (
-                    <tr key={p.cycle_code}>
-                      <td><strong>{p.cycle_code}</strong></td><td>{p.pay_month}/{p.pay_year}</td><td>${Number(p.total_gross_usd).toLocaleString()}</td><td>${Number(p.total_net_usd).toLocaleString()}</td><td><span className="bgg-badge is-green">{p.status}</span></td>
+                  {(finOversight.payrollSummary ?? []).map((p: any, idx: number) => (
+                    <tr key={p.cycle_code ?? idx}>
+                      <td><strong>{p.cycle_code}</strong></td><td>{p.pay_month}/{p.pay_year}</td><td>${Number(p.total_gross_usd ?? 0).toLocaleString()}</td><td>${Number(p.total_net_usd ?? 0).toLocaleString()}</td><td><span className="bgg-badge is-green">{p.status}</span></td>
                     </tr>
                   ))}
+                  {(finOversight.payrollSummary ?? []).length === 0 && (
+                    <tr><td colSpan={5}>No payroll cycles recorded yet.</td></tr>
+                  )}
                 </tbody>
               </table>
             </div>
@@ -510,12 +513,15 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
             <div className="bgg-card">
               <div className="bgg-card-header"><h3>Recorded Revenue Streams</h3></div>
               <div className="bgg-list-stack">
-                {finOversight.revenueEntries.map((r, idx) => (
-                  <div key={idx} className="bgg-list-item">
+                {(finOversight.revenueEntries ?? []).map((r: any, idx: number) => (
+                  <div key={r.id ?? idx} className="bgg-list-item">
                     <div><strong>{r.source_name}</strong><p>{r.category} &bull; {r.recorded_date}</p></div>
-                    <strong className="bgg-badge is-green">${Number(r.amount_usd).toLocaleString()}</strong>
+                    <strong className="bgg-badge is-green">${Number(r.amount_usd ?? 0).toLocaleString()}</strong>
                   </div>
                 ))}
+                {(finOversight.revenueEntries ?? []).length === 0 && (
+                  <p className="bgg-muted">No revenue streams recorded yet.</p>
+                )}
               </div>
             </div>
 
@@ -525,11 +531,14 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
                 <table className="bgg-table">
                   <thead><tr><th>Invoice #</th><th>Type</th><th>Party</th><th>Total</th><th>Status</th></tr></thead>
                   <tbody>
-                    {finOversight.recentInvoices.map((i) => (
-                      <tr key={i.invoice_number}>
-                        <td><strong>{i.invoice_number}</strong></td><td>{i.invoice_type}</td><td>{i.party_name}</td><td>${Number(i.total_usd).toLocaleString()}</td><td><span className="bgg-badge is-blue">{i.status}</span></td>
+                    {(finOversight.recentInvoices ?? []).map((i: any, idx: number) => (
+                      <tr key={i.invoice_number ?? idx}>
+                        <td><strong>{i.invoice_number}</strong></td><td>{i.invoice_type}</td><td>{i.party_name}</td><td>${Number(i.total_usd ?? 0).toLocaleString()}</td><td><span className="bgg-badge is-blue">{i.status}</span></td>
                       </tr>
                     ))}
+                    {(finOversight.recentInvoices ?? []).length === 0 && (
+                      <tr><td colSpan={5}>No corporate invoices recorded yet.</td></tr>
+                    )}
                   </tbody>
                 </table>
               </div>

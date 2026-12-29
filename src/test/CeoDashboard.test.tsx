@@ -70,6 +70,21 @@ describe('CeoDashboard UI & Executive Navigation', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
+      if (url.includes('/api/ceo/financial-oversight')) {
+        return new Response(
+          JSON.stringify({
+            deptBudgets: [{ name: 'Engineering', annual_budget_usd: 480000, utilized_budget_usd: 312400 }],
+            payrollCycles: [
+              { cycle_code: 'PAY-2026-12', pay_month: 12, pay_year: 2026, total_gross_usd: 185000, total_net_usd: 151000, status: 'Paid' },
+            ],
+            invoices: [
+              { invoice_number: 'INV-9001', invoice_type: 'Customer', party_name: 'Acme Global', total_usd: 95000, status: 'Paid' },
+            ],
+            revenueEntries: [],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       if (url.includes('/api/ceo/communication')) {
         return new Response(
           JSON.stringify({
@@ -103,5 +118,12 @@ describe('CeoDashboard UI & Executive Navigation', () => {
     await waitFor(() => {
       expect(screen.getByText('Q4 Board Review')).toBeInTheDocument();
     });
+
+    await user.click(screen.getByRole('button', { name: 'Payroll' }));
+    await waitFor(() => {
+      expect(screen.getByText(/Financial & Payroll Analytics/i)).toBeInTheDocument();
+    });
+    expect(screen.getByText('PAY-2026-12')).toBeInTheDocument();
+    expect(screen.getByText('INV-9001')).toBeInTheDocument();
   });
 });
