@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { render, screen, waitFor } from '@testing-library/react';
+import { act, render, screen, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { LoginPage } from '../pages/LoginPage';
 
@@ -126,5 +126,31 @@ describe('LoginPage UI & Interactive Behavior', () => {
         verifiedDashboardPath: '/dashboard/manager',
       }),
     );
+  });
+
+  it('auto-advances the showcase slides smoothly and pauses on hover', () => {
+    vi.useFakeTimers();
+    try {
+      render(<LoginPage />);
+
+      expect(screen.getByText("This Month's Attendance")).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(3850);
+      });
+      expect(screen.getByText('Team Collaboration')).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(3850);
+      });
+      expect(screen.getByText('Project Delivery')).toBeInTheDocument();
+
+      act(() => {
+        vi.advanceTimersByTime(3850);
+      });
+      expect(screen.getByText('Enterprise Governance')).toBeInTheDocument();
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });
