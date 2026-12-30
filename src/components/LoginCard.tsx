@@ -3,51 +3,26 @@ import {
   AlertCircle,
   ArrowLeft,
   ArrowRight,
-  Briefcase,
   CheckCircle2,
-  ClipboardCheck,
-  Crown,
   Eye,
   EyeOff,
   Loader2,
   Lock,
   Mail,
   ShieldCheck,
-  TrendingUp,
-  User,
-  UserCog,
-  Users,
 } from 'lucide-react';
-import type { LucideIcon } from 'lucide-react';
-import { ROLE_MAP, ROLES } from '../constants/roles';
-import type { AuthSuccessResult, RoleId } from '../types/auth';
+import type { AuthSuccessResult } from '../types/auth';
 import { validateEmail, validateLoginForm } from '../utils/validation';
 import { authenticateUser, requestPasswordReset } from '../services/authService';
 import { BrandLogo, BrandWordmark } from './BrandLogo';
 
 interface LoginCardProps {
-  selectedRole: RoleId;
-  onSelectRole: (roleId: RoleId) => void;
   onAuthSuccess?: (result: AuthSuccessResult) => void;
 }
 
 type CardViewMode = 'login' | 'forgot-password';
 
-const ROLE_ICONS: Record<RoleId, LucideIcon> = {
-  employee: User,
-  team_leader: Users,
-  hr: UserCog,
-  manager: Briefcase,
-  finance: TrendingUp,
-  pdo: ClipboardCheck,
-  ceo: Crown,
-};
-
-export const LoginCard: React.FC<LoginCardProps> = ({
-  selectedRole,
-  onSelectRole,
-  onAuthSuccess,
-}) => {
+export const LoginCard: React.FC<LoginCardProps> = ({ onAuthSuccess }) => {
   const [viewMode, setViewMode] = useState<CardViewMode>('login');
 
   // Login form state
@@ -71,8 +46,6 @@ export const LoginCard: React.FC<LoginCardProps> = ({
     type: 'success' | 'error';
     message: string;
   } | null>(null);
-
-  const selectedRoleOption = ROLE_MAP[selectedRole];
 
   const handleEmailChange = (value: string) => {
     setEmail(value);
@@ -115,7 +88,6 @@ export const LoginCard: React.FC<LoginCardProps> = ({
       email,
       password,
       rememberMe,
-      requestedRole: selectedRole,
     });
 
     setIsSubmitting(false);
@@ -182,36 +154,6 @@ export const LoginCard: React.FC<LoginCardProps> = ({
             <p className="bgg-split-subtitle">
               Sign in to access your company workspace &mdash; enter your company email and password.
             </p>
-          </div>
-
-          <div className="bgg-split-role-section">
-            <div className="bgg-split-label-row">
-              <span className="bgg-split-field-label">Role</span>
-              <span className="bgg-requested-role-pill">
-                Selected: <strong>{selectedRoleOption.label}</strong>
-              </span>
-            </div>
-            <div className="bgg-split-role-pills" role="radiogroup" aria-label="Company Roles">
-              {ROLES.map((role) => {
-                const IconComponent = ROLE_ICONS[role.id];
-                const isSelected = selectedRole === role.id;
-                return (
-                  <button
-                    key={role.id}
-                    type="button"
-                    role="radio"
-                    aria-checked={isSelected}
-                    disabled={isSubmitting}
-                    onClick={() => onSelectRole(role.id)}
-                    className={`bgg-split-role-chip ${isSelected ? 'is-selected' : ''}`}
-                    data-role-id={role.id}
-                  >
-                    <IconComponent size={13} aria-hidden="true" />
-                    <span>{role.label}</span>
-                  </button>
-                );
-              })}
-            </div>
           </div>
 
           <form className="bgg-split-form" onSubmit={handleLoginSubmit} noValidate>

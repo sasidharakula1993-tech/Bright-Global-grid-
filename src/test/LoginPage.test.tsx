@@ -8,7 +8,7 @@ describe('LoginPage UI & Interactive Behavior', () => {
     vi.restoreAllMocks();
   });
 
-  it('renders Bright Grid Global split-screen layout, showcase attendance card, all 7 roles, and no social login buttons', async () => {
+  it('renders Bright Grid Global split-screen layout, showcase attendance card, email and password fields only, and no role selector or social login buttons', async () => {
     const user = userEvent.setup();
     render(<LoginPage />);
 
@@ -16,18 +16,9 @@ describe('LoginPage UI & Interactive Behavior', () => {
     expect(screen.getByRole('heading', { name: 'Sign In' })).toBeInTheDocument();
     expect(screen.getByText(/Sign in to access your company workspace/i)).toBeInTheDocument();
 
-    const expectedRoles = [
-      'Employee',
-      'Team Leader',
-      'HR',
-      'Manager',
-      'Finance',
-      'PDO',
-      'CEO',
-    ];
-    for (const roleLabel of expectedRoles) {
-      expect(screen.getByRole('radio', { name: new RegExp(roleLabel, 'i') })).toBeInTheDocument();
-    }
+    // Role selector must not be displayed on the login page
+    expect(screen.queryByRole('radiogroup', { name: /Company Roles/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/Selected:/i)).not.toBeInTheDocument();
 
     // Showcase panel highlights
     expect(screen.getByText("This Month's Attendance")).toBeInTheDocument();
@@ -50,14 +41,9 @@ describe('LoginPage UI & Interactive Behavior', () => {
     expect(screen.queryByText(/google/i)).not.toBeInTheDocument();
   });
 
-  it('allows selecting any role and toggles password visibility', async () => {
+  it('toggles password visibility', async () => {
     const user = userEvent.setup();
     render(<LoginPage />);
-
-    const financeCard = screen.getByRole('radio', { name: /Finance/i });
-    await user.click(financeCard);
-    expect(financeCard).toHaveAttribute('aria-checked', 'true');
-    expect(screen.getByText('Finance', { selector: '.bgg-requested-role-pill strong' })).toBeInTheDocument();
 
     const passwordInput = screen.getByLabelText('Password');
     expect(passwordInput).toHaveAttribute('type', 'password');
@@ -92,7 +78,7 @@ describe('LoginPage UI & Interactive Behavior', () => {
     expect(screen.getByLabelText('Password')).toBeInTheDocument();
   });
 
-  it('shows verified role confirmation when backend authenticates matching role', async () => {
+  it('routes automatically via backend assignedRole using only email and password', async () => {
     const user = userEvent.setup();
     const onAuthenticated = vi.fn();
 
@@ -112,7 +98,6 @@ describe('LoginPage UI & Interactive Behavior', () => {
 
     render(<LoginPage onAuthenticated={onAuthenticated} />);
 
-    await user.click(screen.getByRole('radio', { name: /Manager/i }));
     await user.type(screen.getByLabelText('Email address'), 'elena@brightgridglobal.com');
     await user.type(screen.getByLabelText('Password'), 'Enterprise#2026');
     await user.click(screen.getByRole('button', { name: /Sign In/i }));

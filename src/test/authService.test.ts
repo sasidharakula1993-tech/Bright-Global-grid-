@@ -66,6 +66,34 @@ describe('authService role verification & error handling', () => {
     }
   });
 
+  it('authenticates using email and password only and resolves dashboard from backend assignedRole', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(
+      new Response(
+        JSON.stringify({
+          user: {
+            id: 'ceo-01',
+            name: 'Claire Bennett',
+            email: 'ceo@brightgridglobal.com',
+            assignedRole: 'ceo',
+          },
+        }),
+        { status: 200, headers: { 'Content-Type': 'application/json' } },
+      ),
+    );
+
+    const result = await authenticateUser({
+      email: 'ceo@brightgridglobal.com',
+      password: 'Executive@2026',
+      rememberMe: true,
+    });
+
+    expect(result.status).toBe('authenticated');
+    if (result.status === 'authenticated') {
+      expect(result.verifiedDashboardTitle).toBe('CEO Dashboard');
+      expect(result.verifiedDashboardPath).toBe('/dashboard/ceo');
+    }
+  });
+
   it('surfaces invalid credentials on 401 without faking success', async () => {
     vi.spyOn(globalThis, 'fetch').mockResolvedValue(
       new Response(

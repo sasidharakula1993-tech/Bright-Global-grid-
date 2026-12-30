@@ -19,7 +19,7 @@ export interface LoginCredentials {
   email: string;
   password: string;
   rememberMe: boolean;
-  requestedRole: RoleId;
+  requestedRole?: RoleId;
 }
 
 export interface AuthenticatedUser {
@@ -38,7 +38,7 @@ export interface LoginApiResponse {
 export interface AuthSuccessResult {
   status: 'authenticated';
   user: AuthenticatedUser;
-  requestedRole: RoleId;
+  requestedRole?: RoleId;
   verifiedDashboardPath: string;
   verifiedDashboardTitle: string;
   message: string;

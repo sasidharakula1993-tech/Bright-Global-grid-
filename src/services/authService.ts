@@ -50,7 +50,7 @@ export async function authenticateUser(
         email: credentials.email.trim(),
         password: credentials.password,
         rememberMe: credentials.rememberMe,
-        requestedRole: credentials.requestedRole,
+        ...(credentials.requestedRole ? { requestedRole: credentials.requestedRole } : {}),
       }),
     });
   } catch (err) {
@@ -115,8 +115,8 @@ export async function authenticateUser(
     };
   }
 
-  // Never allow a user to gain another role's access by clicking a different role card.
-  if (verifiedRole !== credentials.requestedRole) {
+  // If a client explicitly specified a requestedRole, verify it matches the backend-verified role.
+  if (credentials.requestedRole && verifiedRole !== credentials.requestedRole) {
     const requestedMeta = ROLE_MAP[credentials.requestedRole];
     const verifiedMeta = ROLE_MAP[verifiedRole];
     return {
@@ -137,7 +137,7 @@ export async function authenticateUser(
       email: String(userRecord.email ?? credentials.email.trim()),
       assignedRole: verifiedRole,
     },
-    requestedRole: credentials.requestedRole,
+    ...(credentials.requestedRole ? { requestedRole: credentials.requestedRole } : {}),
     verifiedDashboardPath: targetDashboard.dashboardPath,
     verifiedDashboardTitle: targetDashboard.dashboardTitle,
     message:
