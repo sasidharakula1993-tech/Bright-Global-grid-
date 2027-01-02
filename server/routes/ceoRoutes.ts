@@ -146,33 +146,58 @@ export function createCeoRoutes(db: AppDatabase): Router {
   // Global Executive Search across Employees, Departments, Projects, Goals, Risks
   router.get('/search', (req, res) => {
     const q = String(req.query.q ?? '').trim();
+    const category = String(req.query.category ?? 'all').toLowerCase();
     if (!q) {
       res.json({ results: [] });
       return;
     }
     const like = `%${q}%`;
-    const employees = db.queryAll<{ id: number; full_name: string; designation: string }>(
-      'SELECT id, full_name, designation FROM employees WHERE full_name LIKE ? OR employee_code LIKE ? OR designation LIKE ? LIMIT 5',
+    const employeesOnly = category === 'employees';
+    const employees = db.queryAll<{ id: number; full_name: string; employee_code: string; designation: string }>(
+      `SELECT id, full_name, employee_code, designation FROM employees WHERE full_name LIKE ? OR employee_code LIKE ? OR designation LIKE ? LIMIT ${employeesOnly ? 10 : 5}`,
       [like, like, like],
     );
+
+    if (employeesOnly) {
+      res.json({
+        results: employees.map((e) => ({
+          kind: 'Employee',
+          title: e.full_name,
+          subtitle: `${e.designation} • ${e.employee_code}`,
+          module: 'workforce',
+        })),
+      });
+      return;
+    }
+
     const departments = db.queryAll<{ id: number; name: string; code: string }>(
       'SELECT id, name, code FROM departments WHERE name LIKE ? OR code LIKE ? LIMIT 4',
       [like, like],
     );
     const projects = db.queryAll<{ id: number; name: string; code: string }>(
-      'SELECT id, name, code FROM projects WHERE name LIKE ? OR code LIKE ? LIMIT 5',
+      'SELECT id, name, code FROM projects WHERE name LIKE ? OR code LIKE ? LIMIT 4',
       [like, like],
     );
-    const goals = db.queryAll<{ id: number; title: string; goal_code: string }>(
-      'SELECT id, title, goal_code FROM ceo_strategic_goals WHERE title LIKE ? OR pillar LIKE ? LIMIT 4',
+    const tasks = db.queryAll<{ id: number; title: string; task_code: string }>(
+      'SELECT id, title, task_code FROM tasks WHERE title LIKE ? OR task_code LIKE ? LIMIT 4',
+      [like, like],
+    );
+    const leaves = db.queryAll<{ id: number; category: string; full_name: string }>(
+      'SELECT l.id, l.category, e.full_name FROM leave_applications l JOIN employees e ON e.id = l.employee_id WHERE l.category LIKE ? OR e.full_name LIKE ? LIMIT 4',
       [like, like],
     );
 
     const results = [
-      ...employees.map((e) => ({ kind: 'Workforce', title: e.full_name, subtitle: e.designation, module: 'workforce' })),
+      ...employees.map((e) => ({
+        kind: 'Employee',
+        title: e.full_name,
+        subtitle: `${e.designation} • ${e.employee_code}`,
+        module: 'workforce',
+      })),
       ...departments.map((d) => ({ kind: 'Department', title: d.name, subtitle: d.code, module: 'departments' })),
       ...projects.map((p) => ({ kind: 'Project', title: p.name, subtitle: p.code, module: 'projects' })),
-      ...goals.map((g) => ({ kind: 'Strategic Goal', title: g.title, subtitle: g.goal_code, module: 'goals' })),
+      ...tasks.map((t) => ({ kind: 'Task', title: t.title, subtitle: t.task_code, module: 'tasks' })),
+      ...leaves.map((l) => ({ kind: 'Leave', title: l.full_name, subtitle: l.category, module: 'leaves' })),
     ];
     res.json({ results });
   });

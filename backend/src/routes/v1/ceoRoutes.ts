@@ -304,24 +304,40 @@ export function createCeoRouter(
 
   router.get('/search', requirePermission('employee.read'), validateQuery(SearchQuerySchema), async (req, res, next) => {
     try {
-      const { q } = req.query as unknown as z.infer<typeof SearchQuerySchema>;
+      const { q, category } = req.query as unknown as z.infer<typeof SearchQuerySchema>;
       if (!q) {
         res.json({ results: [] });
         return;
       }
 
-      const [employees, departments, projects, goals] = await Promise.all([
-        prisma.employee.findMany({
-          where: {
-            OR: [
-              { fullName: { contains: q, mode: 'insensitive' } },
-              { employeeCode: { contains: q, mode: 'insensitive' } },
-              { designation: { contains: q, mode: 'insensitive' } },
-            ],
-          },
-          take: 5,
-          select: { id: true, fullName: true, designation: true },
-        }),
+      const scope = String(category || 'all').toLowerCase();
+      const employeesOnly = scope === 'employees';
+
+      const employees = await prisma.employee.findMany({
+        where: {
+          OR: [
+            { fullName: { contains: q, mode: 'insensitive' } },
+            { employeeCode: { contains: q, mode: 'insensitive' } },
+            { designation: { contains: q, mode: 'insensitive' } },
+          ],
+        },
+        take: employeesOnly ? 10 : 5,
+        select: { id: true, fullName: true, employeeCode: true, designation: true },
+      });
+
+      if (employeesOnly) {
+        res.json({
+          results: employees.map((e) => ({
+            kind: 'Employee',
+            title: e.fullName,
+            subtitle: `${e.designation} • ${e.employeeCode}`,
+            module: 'workforce',
+          })),
+        });
+        return;
+      }
+
+      const [departments, projects, tasks, leaves] = await Promise.all([
         prisma.department.findMany({
           where: {
             OR: [
@@ -339,27 +355,48 @@ export function createCeoRouter(
               { code: { contains: q, mode: 'insensitive' } },
             ],
           },
-          take: 5,
+          take: 4,
           select: { id: true, name: true, code: true },
         }),
-        prisma.ceoStrategicGoal.findMany({
+        prisma.task.findMany({
           where: {
             OR: [
               { title: { contains: q, mode: 'insensitive' } },
-              { pillar: { contains: q, mode: 'insensitive' } },
+              { taskCode: { contains: q, mode: 'insensitive' } },
             ],
           },
           take: 4,
-          select: { id: true, title: true, goalCode: true },
+          select: { id: true, title: true, taskCode: true },
+        }),
+        prisma.leaveRequest.findMany({
+          where: {
+            OR: [
+              { category: { contains: q, mode: 'insensitive' } },
+              { employee: { fullName: { contains: q, mode: 'insensitive' } } },
+            ],
+          },
+          take: 4,
+          select: { id: true, category: true, employee: { select: { fullName: true } } },
         }),
       ]);
 
       res.json({
         results: [
-          ...employees.map((e) => ({ kind: 'Workforce', title: e.fullName, subtitle: e.designation, module: 'workforce' })),
+          ...employees.map((e) => ({
+            kind: 'Employee',
+            title: e.fullName,
+            subtitle: `${e.designation} • ${e.employeeCode}`,
+            module: 'workforce',
+          })),
           ...departments.map((d) => ({ kind: 'Department', title: d.name, subtitle: d.code, module: 'departments' })),
           ...projects.map((p) => ({ kind: 'Project', title: p.name, subtitle: p.code, module: 'projects' })),
-          ...goals.map((g) => ({ kind: 'Strategic Goal', title: g.title, subtitle: g.goalCode, module: 'goals' })),
+          ...tasks.map((t) => ({ kind: 'Task', title: t.title, subtitle: t.taskCode, module: 'tasks' })),
+          ...leaves.map((l) => ({
+            kind: 'Leave',
+            title: l.employee.fullName,
+            subtitle: l.category,
+            module: 'leaves',
+          })),
         ],
       });
     } catch (err) {

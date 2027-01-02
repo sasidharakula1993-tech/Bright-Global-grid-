@@ -166,6 +166,20 @@ describe('CeoDashboard UI & Executive Navigation', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
+      if (url.includes('/api/ceo/search')) {
+        const isEmployees = url.includes('category=employees');
+        return new Response(
+          JSON.stringify({
+            results: isEmployees
+              ? [{ kind: 'Employee', title: 'Alex Morgan', subtitle: 'Senior Software Engineer • BGG-EMP-1042', module: 'workforce' }]
+              : [
+                  { kind: 'Employee', title: 'Alex Morgan', subtitle: 'Senior Software Engineer • BGG-EMP-1042', module: 'workforce' },
+                  { kind: 'Department', title: 'Engineering', subtitle: 'ENG', module: 'departments' },
+                ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       if (url.includes('/api/ceo/communication')) {
         return new Response(
           JSON.stringify({
@@ -234,5 +248,16 @@ describe('CeoDashboard UI & Executive Navigation', () => {
     });
     expect(screen.getByText('PAY-2026-12')).toBeInTheDocument();
     expect(screen.getByText('INV-9001')).toBeInTheDocument();
+
+    // Search filter: tap opens Employees & All options
+    const searchInput = screen.getByLabelText('Global enterprise search');
+    await user.click(searchInput);
+    expect(screen.getByText('Employee Directory')).toBeInTheDocument();
+    await user.type(searchInput, 'Alex');
+    expect(await screen.findByText('Alex Morgan')).toBeInTheDocument();
+    expect(screen.queryByText('Engineering')).not.toBeInTheDocument();
+
+    await user.selectOptions(screen.getByLabelText('Search filter scope'), 'all');
+    await waitFor(() => expect(screen.getByText('Engineering')).toBeInTheDocument());
   });
 });

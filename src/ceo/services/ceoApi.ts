@@ -5,7 +5,10 @@ const request = apiRequest;
 export const ceoApi = {
   logout: () => request<{ ok: boolean }>('/api/auth/logout', { method: 'POST' }),
   getOverview: (range = 'all') => request<Record<string, any>>(`/api/ceo/overview?range=${encodeURIComponent(range)}`),
-  search: (q: string) => request<{ results: Array<{ kind: string; title: string; subtitle: string; module: string }> }>(`/api/ceo/search?q=${encodeURIComponent(q)}`),
+  search: (q: string, category: 'employees' | 'all' = 'employees') =>
+    request<{ results: Array<{ kind: string; title: string; subtitle: string; module: string }> }>(
+      `/api/ceo/search?q=${encodeURIComponent(q)}&category=${encodeURIComponent(category)}`,
+    ),
   getDepartments: () => request<{ departments: any[]; leadership: any[] }>('/api/ceo/departments'),
   createDepartment: (payload: { code: string; name: string; mission: string; annualBudgetUsd: number }) =>
     request<{ department: any }>('/api/ceo/departments', {

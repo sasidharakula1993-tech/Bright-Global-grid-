@@ -29,6 +29,7 @@ export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =
   const [overview, setOverview] = useState<Record<string, any> | null>(null);
   const [overviewError, setOverviewError] = useState<string | null>(null);
   const [searchQuery, setSearchQuery] = useState('');
+  const [searchScope, setSearchScope] = useState<'employees' | 'all'>('employees');
   const [searchResults, setSearchResults] = useState<Array<{ kind: string; title: string; subtitle: string; module: string }>>([]);
   const [searchOpen, setSearchOpen] = useState(false);
   const [notifOpen, setNotifOpen] = useState(false);
@@ -55,14 +56,19 @@ export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =
     }
     const timer = window.setTimeout(async () => {
       try {
-        const res = await ceoApi.search(q);
-        setSearchResults(res.results ?? []);
+        const res = await ceoApi.search(q, searchScope);
+        const rows = res.results ?? [];
+        setSearchResults(
+          searchScope === 'employees'
+            ? rows.filter((r) => r.kind === 'Employee' || r.kind === 'Workforce' || r.module === 'workforce')
+            : rows,
+        );
       } catch {
         setSearchResults([]);
       }
     }, 180);
     return () => window.clearTimeout(timer);
-  }, [searchQuery]);
+  }, [searchQuery, searchScope]);
 
   const navigateTo = (id: CeoModuleId) => {
     setActiveModule(id);
@@ -207,7 +213,7 @@ export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =
                 <input
                   type="search"
                   aria-label="Global enterprise search"
-                  placeholder="Search employees..."
+                  placeholder={searchScope === 'employees' ? 'Search employees...' : 'Search employees & all...'}
                   value={searchQuery}
                   onFocus={() => setSearchOpen(true)}
                   onChange={(e) => {
@@ -215,11 +221,80 @@ export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =
                     setSearchOpen(true);
                   }}
                 />
+                <select
+                  aria-label="Search filter scope"
+                  className="bgg-ceo-search-scope"
+                  value={searchScope}
+                  onChange={(e) => {
+                    setSearchScope(e.target.value === 'all' ? 'all' : 'employees');
+                    setSearchOpen(true);
+                  }}
+                >
+                  <option value="employees">Employees</option>
+                  <option value="all">All</option>
+                </select>
               </div>
-              {searchOpen && searchQuery.trim() && (
+              {searchOpen && (
                 <div className="bgg-search-dropdown">
-                  {searchResults.length === 0 ? (
-                    <div className="bgg-search-empty">No matching enterprise records found.</div>
+                  <div className="bgg-ceo-search-head">
+                    <div className="bgg-filter-bar" role="group" aria-label="Search mode toggle">
+                      <button
+                        type="button"
+                        className={`bgg-filter-pill ${searchScope === 'employees' ? 'is-active' : ''}`}
+                        onClick={() => setSearchScope('employees')}
+                      >
+                        Employees
+                      </button>
+                      <button
+                        type="button"
+                        className={`bgg-filter-pill ${searchScope === 'all' ? 'is-active' : ''}`}
+                        onClick={() => setSearchScope('all')}
+                      >
+                        All
+                      </button>
+                    </div>
+                    <button type="button" className="bgg-link-btn" onClick={() => setSearchOpen(false)}>
+                      Close
+                    </button>
+                  </div>
+                  {!searchQuery.trim() ? (
+                    <div style={{ display: 'flex', flexDirection: 'column', gap: 6, padding: '4px 2px' }}>
+                      <div className="bgg-search-empty" style={{ textAlign: 'left', padding: '6px 8px' }}>
+                        {searchScope === 'employees'
+                          ? 'Type a name, employee ID, or designation to search employees only.'
+                          : 'Search across employees, departments, projects, tasks, and leave requests.'}
+                      </div>
+                      <button
+                        type="button"
+                        className="bgg-search-item"
+                        onClick={() => navigateTo('workforce')}
+                      >
+                        <strong>Employee Directory</strong>
+                        <span>Browse &amp; manage company workforce</span>
+                      </button>
+                      {searchScope === 'all' && (
+                        <>
+                          <button type="button" className="bgg-search-item" onClick={() => navigateTo('tasks')}>
+                            <strong>Company Task Management</strong>
+                            <span>Inspect all tasks across departments</span>
+                          </button>
+                          <button type="button" className="bgg-search-item" onClick={() => navigateTo('leaves')}>
+                            <strong>Leave Management</strong>
+                            <span>Review pending &amp; approved employee leaves</span>
+                          </button>
+                          <button type="button" className="bgg-search-item" onClick={() => navigateTo('accounts')}>
+                            <strong>Accounts Dashboard</strong>
+                            <span>Consolidated income, expenses &amp; ledger</span>
+                          </button>
+                        </>
+                      )}
+                    </div>
+                  ) : searchResults.length === 0 ? (
+                    <div className="bgg-search-empty">
+                      {searchScope === 'employees'
+                        ? 'No matching employees found.'
+                        : 'No matching enterprise records found.'}
+                    </div>
                   ) : (
                     searchResults.map((res, idx) => (
                       <button

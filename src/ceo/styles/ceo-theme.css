@@ -202,7 +202,7 @@
 .bgg-ceo-portal .bgg-ceo-tabs {
   display: flex;
   align-items: center;
-  gap: 18px;
+  gap: 14px;
   overflow-x: auto;
   scrollbar-width: none;
   height: 60px;
@@ -218,7 +218,7 @@
   border: none;
   background: transparent;
   color: var(--ceo-muted);
-  font-size: 0.84rem;
+  font-size: 0.8rem;
   font-weight: 500;
   white-space: nowrap;
   cursor: pointer;
@@ -262,9 +262,32 @@
   background: var(--ceo-bg);
   border: 1px solid var(--ceo-border);
   border-radius: 999px;
-  padding: 6px 14px;
-  width: 240px;
+  padding: 5px 10px 5px 12px;
+  width: 286px;
   color: var(--ceo-muted);
+}
+
+.bgg-ceo-portal .bgg-ceo-search-scope {
+  border: none;
+  border-left: 1px solid var(--ceo-border);
+  padding-left: 8px;
+  background: transparent;
+  color: var(--ceo-purple-dark);
+  font-size: 0.76rem;
+  font-weight: 700;
+  outline: none;
+  cursor: pointer;
+  flex-shrink: 0;
+}
+
+.bgg-ceo-portal .bgg-ceo-search-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 8px;
+  padding: 4px 4px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid var(--ceo-border);
 }
 
 .bgg-ceo-portal .bgg-ceo-search-pill input {

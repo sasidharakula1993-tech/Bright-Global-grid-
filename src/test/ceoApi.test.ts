@@ -114,6 +114,10 @@ describe('Bright Grid Global CEO Dashboard RBAC & Executive Oversight', () => {
     expect(searchRes.status).toBe(200);
     expect(searchRes.body.results.length).toBeGreaterThan(0);
 
+    const empOnlySearch = await ceoAgent.get('/api/ceo/search?q=Alex&category=employees');
+    expect(empOnlySearch.status).toBe(200);
+    expect(empOnlySearch.body.results.every((r: { kind: string }) => r.kind === 'Employee')).toBe(true);
+
     const deptRes = await ceoAgent.post('/api/ceo/departments').send({
       code: 'RND',
       name: 'Applied AI Research',
