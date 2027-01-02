@@ -744,5 +744,204 @@ export function createCeoRoutes(db: AppDatabase): Router {
     });
   });
 
+  // CEO Leave Management
+  router.get('/leaves', (_req, res) => {
+    const requests = db.queryAll<Record<string, any>>(
+      `SELECT l.id, l.employee_id, e.employee_code, e.full_name AS employee_name,
+              d.id AS department_id, d.name AS department_name,
+              l.category, l.start_date, l.end_date, l.total_days, l.reason,
+              l.status, l.approver_name, l.decision_notes, l.created_at
+       FROM leave_applications l
+       JOIN employees e ON e.id = l.employee_id
+       JOIN departments d ON d.id = e.department_id
+       ORDER BY l.created_at DESC`,
+    );
+    const pending = requests.filter((r) => r.status === 'Pending').length;
+    const approved = requests.filter((r) => r.status === 'Approved').length;
+    const rejected = requests.filter((r) => r.status === 'Rejected').length;
+    const departments = db.queryAll('SELECT id, name, code FROM departments ORDER BY name ASC');
+    res.json({
+      requests,
+      stats: { total: requests.length, pending, approved, rejected },
+      departments,
+    });
+  });
+
+  router.post('/leaves/:id/review', (req, res) => {
+    const auth = req.auth!;
+    const id = Number(req.params.id);
+    const decision = String(req.body?.decision ?? '');
+    const comments = String(req.body?.comments ?? '').trim();
+    if (decision !== 'Approved' && decision !== 'Rejected') {
+      res.status(400).json({ message: 'Decision must be Approved or Rejected.' });
+      return;
+    }
+
+    const leave = db.queryOne<Record<string, any>>('SELECT * FROM leave_applications WHERE id = ?', [id]);
+    if (!leave) {
+      res.status(404).json({ message: 'Leave application not found.' });
+      return;
+    }
+    if (Number(leave.employee_id) === Number(auth.employeeId)) {
+      res.status(403).json({ message: 'Self-approval of your own leave request is prohibited.' });
+      return;
+    }
+    if (leave.status !== 'Pending') {
+      res.status(400).json({ message: 'This leave request is no longer pending.' });
+      return;
+    }
+
+    const ts = nowIso();
+    const year = Number(String(leave.start_date).slice(0, 4)) || new Date().getFullYear();
+    const days = Number(leave.total_days ?? 0);
+
+    db.transaction(() => {
+      db.run(
+        `UPDATE leave_applications
+         SET status = ?, approver_name = ?, approver_role = 'Chief Executive Officer', decision_notes = ?, updated_at = ?
+         WHERE id = ?`,
+        [decision, auth.fullName, comments || decision, ts, id],
+        false,
+      );
+      const bal = db.queryOne<Record<string, any>>(
+        'SELECT * FROM leave_balances WHERE employee_id = ? AND year = ? AND category = ?',
+        [leave.employee_id, year, leave.category],
+      );
+      if (bal) {
+        const nextPending = Math.max(0, Number(bal.pending_days ?? 0) - days);
+        const nextUsed = decision === 'Approved' ? Number(bal.used_days ?? 0) + days : Number(bal.used_days ?? 0);
+        db.run('UPDATE leave_balances SET pending_days = ?, used_days = ? WHERE id = ?', [nextPending, nextUsed, bal.id], false);
+      }
+      db.run(
+        `INSERT INTO notifications (employee_id, type, title, message, link_module, is_read, created_at)
+         VALUES (?, 'Leave Decision', ?, ?, 'leave', 0, ?)`,
+        [
+          leave.employee_id,
+          `Leave ${decision}`,
+          `Your ${leave.category || 'leave'} request (${leave.start_date} to ${leave.end_date}) was ${decision.toLowerCase()} by CEO ${auth.fullName}.`,
+          ts,
+        ],
+        false,
+      );
+      writeAuditLog(db, {
+        userId: auth.userId,
+        employeeId: auth.employeeId,
+        action: `CEO_LEAVE_${decision.toUpperCase()}`,
+        entityType: 'leave_application',
+        entityId: id,
+        details: { targetEmployeeId: leave.employee_id, decision, comments },
+        ipAddress: req.ip,
+      });
+    });
+
+    res.json({ ok: true, application: db.queryOne('SELECT * FROM leave_applications WHERE id = ?', [id]) });
+  });
+
+  // CEO Company-Wide Task Management
+  router.get('/tasks', (_req, res) => {
+    const tasks = db.queryAll<Record<string, any>>(
+      `SELECT t.id, t.task_code, t.title, t.description, t.employee_id,
+              e.full_name AS employee_name, e.employee_code,
+              COALESCE(le.full_name, t.assigned_by, 'Department Lead') AS team_leader_name,
+              t.department_id, d.name AS department_name,
+              COALESCE(p.name, '') AS project_name,
+              t.priority, t.status, t.progress_percent, t.due_date, t.assigned_date
+       FROM tasks t
+       JOIN employees e ON e.id = t.employee_id
+       JOIN departments d ON d.id = t.department_id
+       LEFT JOIN projects p ON p.id = t.project_id
+       LEFT JOIN task_tl_details td ON td.task_id = t.id
+       LEFT JOIN teams tm ON tm.id = td.team_id
+       LEFT JOIN employees le ON le.id = tm.leader_employee_id
+       ORDER BY t.due_date ASC, t.assigned_date DESC`,
+    );
+    const pendingSet = new Set(['New', 'Accepted', 'On Hold']);
+    const inProgressSet = new Set(['In Progress', 'Submitted', 'Under Review', 'Rework Required']);
+    const pending = tasks.filter((t) => pendingSet.has(t.status)).length;
+    const inProgress = tasks.filter((t) => inProgressSet.has(t.status)).length;
+    const completed = tasks.filter((t) => t.status === 'Completed').length;
+    const overdue = tasks.filter((t) => t.status === 'Overdue').length;
+    const cancelled = tasks.filter((t) => t.status === 'Cancelled').length;
+    const avgProgress =
+      tasks.length > 0 ? Math.round(tasks.reduce((s, t) => s + Number(t.progress_percent ?? 0), 0) / tasks.length) : 0;
+    const departments = db.queryAll('SELECT id, name, code FROM departments ORDER BY name ASC');
+    res.json({
+      tasks,
+      stats: { total: tasks.length, pending, inProgress, completed, overdue, cancelled, avgProgress },
+      departments,
+    });
+  });
+
+  // CEO Consolidated Accounts Overview
+  router.get('/accounts', (req, res) => {
+    const startDate = req.query.startDate ? String(req.query.startDate).slice(0, 10) : null;
+    const endDate = req.query.endDate ? String(req.query.endDate).slice(0, 10) : null;
+    const inRange = (d: unknown): boolean => {
+      const s = String(d ?? '').slice(0, 10);
+      if (startDate && (!s || s < startDate)) return false;
+      if (endDate && (!s || s > endDate)) return false;
+      return true;
+    };
+
+    const revenueEntries = db.queryAll<Record<string, any>>('SELECT * FROM finance_revenue_entries ORDER BY recorded_date DESC').filter((r) => inRange(r.recorded_date));
+    const invoices = db.queryAll<Record<string, any>>('SELECT * FROM finance_invoices ORDER BY issue_date DESC').filter((i) => inRange(i.issue_date));
+    const expenses = db
+      .queryAll<Record<string, any>>(
+        `SELECT ex.*, e.full_name AS employee_name FROM expenses ex JOIN employees e ON e.id = ex.employee_id WHERE ex.status IN ('Approved', 'Paid', 'Under Review', 'Submitted') ORDER BY ex.expense_date DESC`,
+      )
+      .filter((x) => inRange(x.expense_date));
+    const payments = db.queryAll<Record<string, any>>('SELECT * FROM finance_payments ORDER BY payment_date DESC').filter((p) => inRange(p.payment_date));
+    const payrollCycles = db.queryAll<Record<string, any>>('SELECT cycle_code, pay_month, pay_year, total_gross_usd, total_net_usd, status FROM finance_payroll_cycles ORDER BY pay_year DESC, pay_month DESC');
+    const deptBudgets = db.queryAll<Record<string, any>>(
+      `SELECT d.name, d.code, COALESCE(dd.annual_budget_usd, 0) AS annual_budget_usd, COALESCE(dd.utilized_budget_usd, 0) AS utilized_budget_usd FROM departments d LEFT JOIN department_details dd ON dd.department_id = d.id ORDER BY d.name ASC`,
+    );
+
+    const revTotal = revenueEntries.reduce((s, r) => s + Number(r.amount_usd ?? 0), 0);
+    const custPaidTotal = invoices.filter((i) => i.invoice_type === 'Customer' && i.status === 'Paid').reduce((s, i) => s + Number(i.total_usd ?? 0), 0);
+    const totalIncome = revTotal + custPaidTotal;
+
+    const vendorPaidTotal = invoices.filter((i) => i.invoice_type === 'Vendor' && i.status === 'Paid').reduce((s, i) => s + Number(i.total_usd ?? 0), 0);
+    const approvedExpTotal = expenses.filter((e) => e.status === 'Approved' || e.status === 'Paid').reduce((s, e) => s + Number(e.amount ?? 0), 0);
+    const totalExpenses = vendorPaidTotal + approvedExpTotal;
+
+    const annualBudgetTotal = deptBudgets.reduce((s, d) => s + Number(d.annual_budget_usd ?? 0), 0);
+    const utilizedBudgetTotal = deptBudgets.reduce((s, d) => s + Number(d.utilized_budget_usd ?? 0), 0);
+    const availableBudget = Math.max(0, annualBudgetTotal - utilizedBudgetTotal);
+    const currentBalance = totalIncome - totalExpenses;
+
+    const pendingPay = payments.filter((p) => p.status === 'Pending Confirmation');
+    const unpaidInv = invoices.filter((i) => i.status === 'Unpaid' || i.status === 'Overdue');
+    const pendingPaymentsCount = pendingPay.length + unpaidInv.length;
+    const pendingPaymentsTotal = pendingPay.reduce((s, p) => s + Number(p.amount_usd ?? 0), 0) + unpaidInv.reduce((s, i) => s + Number(i.total_usd ?? 0), 0);
+
+    const completedPay = payments.filter((p) => p.status === 'Completed');
+    const completedTransactionsCount = completedPay.length + revenueEntries.length + invoices.filter((i) => i.status === 'Paid').length;
+    const completedTransactionsTotal = completedPay.reduce((s, p) => s + Number(p.amount_usd ?? 0), 0) + revTotal + custPaidTotal;
+
+    const revCatMap = new Map<string, number>();
+    for (const r of revenueEntries) revCatMap.set(r.category, (revCatMap.get(r.category) ?? 0) + Number(r.amount_usd ?? 0));
+    if (custPaidTotal > 0) revCatMap.set('Customer Invoices', (revCatMap.get('Customer Invoices') ?? 0) + custPaidTotal);
+
+    const expCatMap = new Map<string, number>();
+    for (const e of expenses.filter((ex) => ex.status === 'Approved' || ex.status === 'Paid')) expCatMap.set(e.category, (expCatMap.get(e.category) ?? 0) + Number(e.amount ?? 0));
+    if (vendorPaidTotal > 0) expCatMap.set('Vendor Invoices', (expCatMap.get('Vendor Invoices') ?? 0) + vendorPaidTotal);
+
+    const transactions = [
+      ...payments.map((p) => ({ id: `pmt-${p.id}`, ref: p.payment_ref, kind: p.payment_type, party: p.payee_name, category: 'Payment', amount_usd: Number(p.amount_usd ?? 0), direction: 'outflow', status: p.status, date: p.payment_date })),
+      ...revenueEntries.map((r) => ({ id: `rev-${r.id}`, ref: r.reference_code || String(r.source_name).slice(0, 12).toUpperCase(), kind: 'Revenue Stream', party: r.source_name, category: r.category, amount_usd: Number(r.amount_usd ?? 0), direction: 'inflow', status: 'Recorded', date: r.recorded_date })),
+      ...invoices.map((i) => ({ id: `inv-${i.id}`, ref: i.invoice_number, kind: `${i.invoice_type} Invoice`, party: i.party_name, category: i.invoice_type, amount_usd: Number(i.total_usd ?? 0), direction: i.invoice_type === 'Customer' ? 'inflow' : 'outflow', status: i.status, date: i.issue_date })),
+      ...expenses.map((e) => ({ id: `exp-${e.id}`, ref: `EXP-${e.id}`, kind: 'Expense Claim', party: e.employee_name, category: e.category, amount_usd: Number(e.amount ?? 0), direction: 'outflow', status: e.status, date: e.expense_date })),
+    ].sort((a, b) => String(b.date).localeCompare(String(a.date)));
+
+    res.json({
+      summary: { totalIncome, totalExpenses, currentBalance, availableBudget, annualBudgetTotal, utilizedBudgetTotal, pendingPaymentsCount, pendingPaymentsTotal, completedTransactionsCount, completedTransactionsTotal },
+      revenueSummary: Array.from(revCatMap.entries()).map(([category, total]) => ({ category, total })),
+      expenseSummary: Array.from(expCatMap.entries()).map(([category, total]) => ({ category, total })),
+      transactions,
+      payrollCycles,
+      deptBudgets,
+    });
+  });
+
   return router;
 }

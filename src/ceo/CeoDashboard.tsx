@@ -17,6 +17,7 @@ import { CEO_NAV_ITEMS, CEO_RAIL_ITEMS, CEO_TOP_TABS, getCeoModuleMeta, type Ceo
 import { ceoApi } from './services/ceoApi';
 import { CeoOverviewStrategyModule } from './modules/CeoOverviewStrategyModule';
 import { CeoGovernanceModule } from './modules/CeoGovernanceModule';
+import { CeoOperationsModules } from './modules/CeoOperationsModules';
 import './styles/ceo-theme.css';
 
 export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) => {
@@ -84,6 +85,14 @@ export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =
   const unreadCount = notifications.filter((n) => !n.is_read).length;
 
   const renderWorkspace = () => {
+    if (activeModule === 'leaves' || activeModule === 'tasks' || activeModule === 'accounts') {
+      return (
+        <CeoOperationsModules
+          subView={activeModule}
+          onChanged={() => loadOverview(range)}
+        />
+      );
+    }
     if (
       activeModule === 'overview' ||
       activeModule === 'analytics' ||
@@ -91,8 +100,7 @@ export const CeoDashboard: React.FC<{ onLogout: () => void }> = ({ onLogout }) =
       activeModule === 'workforce' ||
       activeModule === 'attendance' ||
       activeModule === 'projects' ||
-      activeModule === 'financials' ||
-      activeModule === 'goals'
+      activeModule === 'financials'
     ) {
       return (
         <CeoOverviewStrategyModule

@@ -183,10 +183,11 @@ describe('CeoDashboard Enterprise Visual Tabs & Interactive Workflows', () => {
 
     await waitFor(() => expect(screen.getByText(/Welcome, Claire Bennett/i)).toBeInTheDocument());
 
-    // Top horizontal navigation tabs
-    for (const label of ['DASHBOARD', 'HR', 'Projects', 'Attendance', 'Payroll', 'Leave', 'IT', 'Accounts', 'Task Management', 'Crew']) {
-      expect(screen.getByRole('button', { name: label })).toBeInTheDocument();
+    // Top horizontal navigation tabs & sidebar items (no OKRs)
+    for (const label of ['DASHBOARD', 'Leave Management', 'Task Management', 'Accounts', 'HR', 'Projects', 'Attendance', 'Payroll', 'Approvals', 'IT', 'Departments', 'Crew']) {
+      expect(screen.getAllByRole('button', { name: label }).length).toBeGreaterThanOrEqual(1);
     }
+    expect(screen.queryByRole('button', { name: /OKR|Strategic Goals/i })).not.toBeInTheDocument();
 
     // Calendar & Right Rail (Profile, TODAY'S HOURS + Clock In, Pending Approvals)
     expect(screen.getByRole('grid', { name: 'Executive Calendar' })).toBeInTheDocument();

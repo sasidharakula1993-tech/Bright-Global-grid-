@@ -106,6 +106,17 @@ const PatchProfileSchema = z.object({
   workLocation: z.string().trim().max(120).optional(),
 });
 
+const ReviewCeoLeaveSchema = z.object({
+  decision: z.enum(['Approved', 'Rejected']),
+  comments: z.string().trim().max(500).optional().default(''),
+});
+
+const AccountsFilterQuerySchema = z.object({
+  range: z.enum(['all', 'today', 'week', 'month', 'quarter', 'year']).optional().default('all'),
+  startDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  endDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+});
+
 const ALLOWED_PROJECT_STATUSES = new Set<ProjectStatus>(['PLANNING', 'ACTIVE', 'ON_HOLD', 'COMPLETED', 'CANCELLED']);
 
 function toProjectStatus(raw: string): ProjectStatus {
@@ -1197,6 +1208,390 @@ export function createCeoRouter(
         include: { department: { select: { name: true, code: true } } },
       });
       res.json({ profile: serializeEmployeeSelfProfile(updated) });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // CEO Leave Management (reuses existing LeaveRequest + LeaveBalance models and leave.approve permission)
+  router.get('/leaves', requirePermission('employee.read'), validateQuery(PaginationQuerySchema), async (req, res, next) => {
+    try {
+      const { page, limit } = req.query as unknown as z.infer<typeof PaginationQuerySchema>;
+      const [allStatuses, requests, departments] = await Promise.all([
+        prisma.leaveRequest.groupBy({ by: ['status'], _count: { _all: true } }),
+        prisma.leaveRequest.findMany({
+          skip: (page - 1) * limit,
+          take: limit,
+          orderBy: { createdAt: 'desc' },
+          include: {
+            employee: {
+              select: {
+                id: true,
+                employeeCode: true,
+                fullName: true,
+                departmentId: true,
+                department: { select: { id: true, name: true, code: true } },
+              },
+            },
+          },
+        }),
+        prisma.department.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, code: true } }),
+      ]);
+
+      const countByStatus = new Map<string, number>();
+      for (const row of allStatuses) {
+        countByStatus.set(row.status, row._count._all);
+      }
+      const pending = countByStatus.get('PENDING') ?? 0;
+      const approved = countByStatus.get('APPROVED') ?? 0;
+      const rejected = countByStatus.get('REJECTED') ?? 0;
+      const total = Array.from(countByStatus.values()).reduce((s, n) => s + n, 0);
+
+      res.json({
+        requests: requests.map((r) => ({
+          id: r.id,
+          employee_id: r.employeeId,
+          employee_code: r.employee.employeeCode,
+          employee_name: r.employee.fullName,
+          department_id: r.employee.departmentId,
+          department_name: r.employee.department.name,
+          category: r.category,
+          start_date: toIsoDate(r.startDate),
+          end_date: toIsoDate(r.endDate),
+          total_days: toNum(r.totalDays),
+          reason: r.reason,
+          status: fromPrismaEnum(r.status),
+          approver_name: r.approverName,
+          decision_notes: r.decisionNotes,
+          created_at: r.createdAt.toISOString(),
+        })),
+        stats: { total, pending, approved, rejected },
+        departments,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  router.post('/leaves/:id/review', requirePermission('leave.approve'), validateParams(UuidParamSchema), validateBody(ReviewCeoLeaveSchema), async (req, res, next) => {
+    try {
+      const empId = requireEmployeeId(req);
+      const { id } = req.params as z.infer<typeof UuidParamSchema>;
+      const { decision, comments } = req.body as z.infer<typeof ReviewCeoLeaveSchema>;
+
+      const leave = await prisma.leaveRequest.findUnique({ where: { id } });
+      if (!leave) {
+        throw new NotFoundError('Leave application not found.');
+      }
+      if (leave.employeeId === empId) {
+        throw new ForbiddenError('Self-approval of your own leave request is prohibited.');
+      }
+      if (leave.status !== 'PENDING') {
+        throw new ValidationError('This leave request is no longer pending.');
+      }
+
+      const year = leave.startDate.getFullYear();
+      const days = toNum(leave.totalDays);
+      const nextStatus = decision === 'Approved' ? 'APPROVED' : 'REJECTED';
+
+      const updated = await prisma.$transaction(async (tx) => {
+        const resRow = await tx.leaveRequest.update({
+          where: { id },
+          data: {
+            status: nextStatus,
+            approverName: req.userAuth!.fullName,
+            approverRole: 'Chief Executive Officer',
+            decisionNotes: comments || decision,
+          },
+        });
+        const bal = await tx.leaveBalance.findFirst({
+          where: { employeeId: leave.employeeId, year, category: leave.category },
+        });
+        if (bal) {
+          const nextPending = Math.max(0, toNum(bal.pendingDays) - days);
+          const nextUsed = decision === 'Approved' ? toNum(bal.usedDays) + days : toNum(bal.usedDays);
+          await tx.leaveBalance.update({
+            where: { id: bal.id },
+            data: { pendingDays: nextPending, usedDays: nextUsed },
+          });
+        }
+        await tx.notification.create({
+          data: {
+            employeeId: leave.employeeId,
+            type: 'Leave Decision',
+            title: `Leave ${decision}`,
+            message: `Your ${leave.category || 'leave'} request (${toIsoDate(leave.startDate)} to ${toIsoDate(leave.endDate)}) was ${decision.toLowerCase()} by CEO ${req.userAuth!.fullName}.`,
+            linkModule: 'leave',
+          },
+        });
+        await writeAuditLog(tx as unknown as PrismaClient, {
+          userId: req.userAuth!.userId,
+          employeeId: empId,
+          action: `CEO_LEAVE_${nextStatus}`,
+          entityType: 'leave_application',
+          entityId: id,
+          details: { targetEmployeeId: leave.employeeId, decision, comments },
+          ipAddress: req.ip,
+        });
+        return resRow;
+      });
+
+      res.json({
+        ok: true,
+        application: {
+          ...updated,
+          status: fromPrismaEnum(updated.status),
+          start_date: toIsoDate(updated.startDate),
+          end_date: toIsoDate(updated.endDate),
+          total_days: toNum(updated.totalDays),
+        },
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // CEO Company-Wide Task Management Overview (reuses existing Task + Team models)
+  router.get('/tasks', requirePermission('employee.read', 'report.view'), validateQuery(PaginationQuerySchema), async (req, res, next) => {
+    try {
+      const { page, limit } = req.query as unknown as z.infer<typeof PaginationQuerySchema>;
+      const [allStatuses, tasks, departments] = await Promise.all([
+        prisma.task.findMany({ select: { status: true, progressPercent: true } }),
+        prisma.task.findMany({
+          skip: (page - 1) * limit,
+          take: limit,
+          orderBy: [{ dueDate: 'asc' }, { createdAt: 'desc' }],
+          include: {
+            assignee: { select: { id: true, fullName: true, employeeCode: true } },
+            department: { select: { id: true, name: true, code: true } },
+            project: { select: { id: true, name: true, code: true } },
+            tlDetail: {
+              include: {
+                team: {
+                  include: {
+                    leader: { select: { fullName: true } },
+                    leaderEmployee: { select: { fullName: true } },
+                  },
+                },
+              },
+            },
+          },
+        }),
+        prisma.department.findMany({ orderBy: { name: 'asc' }, select: { id: true, name: true, code: true } }),
+      ]);
+
+      const pendingStatuses = new Set(['NEW', 'TODO', 'ACCEPTED', 'ON_HOLD']);
+      const inProgressStatuses = new Set(['IN_PROGRESS', 'SUBMITTED', 'UNDER_REVIEW', 'REWORK_REQUIRED', 'BLOCKED']);
+      const pending = allStatuses.filter((t) => pendingStatuses.has(t.status)).length;
+      const inProgress = allStatuses.filter((t) => inProgressStatuses.has(t.status)).length;
+      const completed = allStatuses.filter((t) => t.status === 'COMPLETED').length;
+      const overdue = allStatuses.filter((t) => t.status === 'OVERDUE').length;
+      const cancelled = allStatuses.filter((t) => t.status === 'CANCELLED').length;
+      const avgProgress =
+        allStatuses.length > 0
+          ? Math.round(allStatuses.reduce((sum, t) => sum + Number(t.progressPercent ?? 0), 0) / allStatuses.length)
+          : 0;
+
+      res.json({
+        tasks: tasks.map((t) => ({
+          id: t.id,
+          task_code: t.taskCode,
+          title: t.title,
+          description: t.description,
+          employee_id: t.employeeId,
+          employee_name: t.assignee.fullName,
+          employee_code: t.assignee.employeeCode,
+          team_leader_name:
+            t.tlDetail?.team?.leader?.fullName ??
+            t.tlDetail?.team?.leaderEmployee?.fullName ??
+            (t.assignedBy || 'Department Lead'),
+          department_id: t.departmentId,
+          department_name: t.department.name,
+          project_name: t.project?.name ?? '',
+          priority: fromPrismaEnum(t.priority),
+          status: fromPrismaEnum(t.status),
+          progress_percent: t.progressPercent,
+          due_date: toIsoDate(t.dueDate),
+          assigned_date: toIsoDate(t.assignedDate),
+        })),
+        stats: {
+          total: allStatuses.length,
+          pending,
+          inProgress,
+          completed,
+          overdue,
+          cancelled,
+          avgProgress,
+        },
+        departments,
+      });
+    } catch (err) {
+      next(err);
+    }
+  });
+
+  // CEO Consolidated Accounts Overview (reuses Finance models; read-only executive oversight)
+  router.get('/accounts', requirePermission('payroll.read', 'report.view'), validateQuery(AccountsFilterQuerySchema), async (req, res, next) => {
+    try {
+      const { range, startDate, endDate } = req.query as unknown as z.infer<typeof AccountsFilterQuerySchema>;
+      const cutoff = startDate ?? getDateCutoff(range);
+      const endBound = endDate ?? null;
+
+      const inDateRange = (isoDate: string | null | undefined): boolean => {
+        if (!isoDate) return !cutoff && !endBound;
+        const clean = isoDate.slice(0, 10);
+        if (cutoff && clean < cutoff) return false;
+        if (endBound && clean > endBound) return false;
+        return true;
+      };
+
+      const [revenueEntries, invoices, expenses, payments, payrollCycles, deptDetails] = await Promise.all([
+        prisma.financeRevenueEntry.findMany({ orderBy: { recordedDate: 'desc' }, take: 100 }),
+        prisma.financeInvoice.findMany({ orderBy: { issueDate: 'desc' }, take: 100 }),
+        prisma.expense.findMany({
+          where: { status: { in: ['APPROVED', 'PAID', 'UNDER_REVIEW', 'SUBMITTED'] } },
+          orderBy: { expenseDate: 'desc' },
+          take: 100,
+          include: { employee: { select: { fullName: true } } },
+        }),
+        prisma.financePayment.findMany({ orderBy: { paymentDate: 'desc' }, take: 100 }),
+        prisma.financePayrollCycle.findMany({ orderBy: [{ payYear: 'desc' }, { payMonth: 'desc' }], take: 24 }),
+        prisma.departmentDetail.findMany({ include: { department: { select: { name: true, code: true } } } }),
+      ]);
+
+      const filteredRev = revenueEntries.filter((r) => inDateRange(r.recordedDate));
+      const filteredInvoices = invoices.filter((inv) => inDateRange(inv.issueDate));
+      const filteredExpenses = expenses.filter((ex) => inDateRange(toIsoDate(ex.expenseDate)));
+      const filteredPayments = payments.filter((p) => inDateRange(p.paymentDate));
+
+      const revTotal = filteredRev.reduce((s, r) => s + toNum(r.amountUsd), 0);
+      const custPaidTotal = filteredInvoices
+        .filter((i) => i.invoiceType === 'Customer' && i.status === 'Paid')
+        .reduce((s, i) => s + toNum(i.totalUsd), 0);
+      const totalIncome = revTotal + custPaidTotal;
+
+      const vendorPaidTotal = filteredInvoices
+        .filter((i) => i.invoiceType === 'Vendor' && i.status === 'Paid')
+        .reduce((s, i) => s + toNum(i.totalUsd), 0);
+      const approvedExpTotal = filteredExpenses
+        .filter((e) => e.status === 'APPROVED' || e.status === 'PAID')
+        .reduce((s, e) => s + toNum(e.amount), 0);
+      const totalExpenses = vendorPaidTotal + approvedExpTotal;
+
+      const annualBudgetTotal = deptDetails.reduce((s, d) => s + toNum(d.annualBudgetUsd), 0);
+      const utilizedBudgetTotal = deptDetails.reduce((s, d) => s + toNum(d.utilizedBudgetUsd), 0);
+      const availableBudget = Math.max(0, annualBudgetTotal - utilizedBudgetTotal);
+      const currentBalance = totalIncome - totalExpenses;
+
+      const pendingPaymentRows = filteredPayments.filter((p) => p.status === 'Pending Confirmation');
+      const unpaidInvoices = filteredInvoices.filter((i) => i.status === 'Unpaid' || i.status === 'Overdue');
+      const pendingPaymentsCount = pendingPaymentRows.length + unpaidInvoices.length;
+      const pendingPaymentsTotal =
+        pendingPaymentRows.reduce((s, p) => s + toNum(p.amountUsd), 0) +
+        unpaidInvoices.reduce((s, i) => s + toNum(i.totalUsd), 0);
+
+      const completedPaymentRows = filteredPayments.filter((p) => p.status === 'Completed');
+      const completedTransactionsCount =
+        completedPaymentRows.length +
+        filteredRev.length +
+        filteredInvoices.filter((i) => i.status === 'Paid').length;
+      const completedTransactionsTotal =
+        completedPaymentRows.reduce((s, p) => s + toNum(p.amountUsd), 0) + revTotal + custPaidTotal;
+
+      const revCatMap = new Map<string, number>();
+      for (const r of filteredRev) {
+        revCatMap.set(r.category, (revCatMap.get(r.category) ?? 0) + toNum(r.amountUsd));
+      }
+      if (custPaidTotal > 0) {
+        revCatMap.set('Customer Invoices', (revCatMap.get('Customer Invoices') ?? 0) + custPaidTotal);
+      }
+
+      const expCatMap = new Map<string, number>();
+      for (const e of filteredExpenses.filter((ex) => ex.status === 'APPROVED' || ex.status === 'PAID')) {
+        expCatMap.set(e.category, (expCatMap.get(e.category) ?? 0) + toNum(e.amount));
+      }
+      if (vendorPaidTotal > 0) {
+        expCatMap.set('Vendor Invoices', (expCatMap.get('Vendor Invoices') ?? 0) + vendorPaidTotal);
+      }
+
+      const transactions = [
+        ...filteredPayments.map((p) => ({
+          id: `pmt-${p.id}`,
+          ref: p.paymentRef,
+          kind: p.paymentType,
+          party: p.payeeName,
+          category: 'Payment',
+          amount_usd: toNum(p.amountUsd),
+          direction: 'outflow',
+          status: p.status,
+          date: p.paymentDate,
+        })),
+        ...filteredRev.map((r) => ({
+          id: `rev-${r.id}`,
+          ref: r.referenceCode || r.sourceName.slice(0, 12).toUpperCase(),
+          kind: 'Revenue Stream',
+          party: r.sourceName,
+          category: r.category,
+          amount_usd: toNum(r.amountUsd),
+          direction: 'inflow',
+          status: 'Recorded',
+          date: r.recordedDate,
+        })),
+        ...filteredInvoices.map((i) => ({
+          id: `inv-${i.id}`,
+          ref: i.invoiceNumber,
+          kind: `${i.invoiceType} Invoice`,
+          party: i.partyName,
+          category: i.invoiceType,
+          amount_usd: toNum(i.totalUsd),
+          direction: i.invoiceType === 'Customer' ? 'inflow' : 'outflow',
+          status: i.status,
+          date: i.issueDate,
+        })),
+        ...filteredExpenses.map((e) => ({
+          id: `exp-${e.id}`,
+          ref: `EXP-${e.id.slice(0, 6).toUpperCase()}`,
+          kind: 'Expense Claim',
+          party: e.employee.fullName,
+          category: e.category,
+          amount_usd: toNum(e.amount),
+          direction: 'outflow',
+          status: fromPrismaEnum(e.status),
+          date: toIsoDate(e.expenseDate),
+        })),
+      ].sort((a, b) => b.date.localeCompare(a.date));
+
+      res.json({
+        summary: {
+          totalIncome,
+          totalExpenses,
+          currentBalance,
+          availableBudget,
+          annualBudgetTotal,
+          utilizedBudgetTotal,
+          pendingPaymentsCount,
+          pendingPaymentsTotal,
+          completedTransactionsCount,
+          completedTransactionsTotal,
+        },
+        revenueSummary: Array.from(revCatMap.entries()).map(([category, total]) => ({ category, total })),
+        expenseSummary: Array.from(expCatMap.entries()).map(([category, total]) => ({ category, total })),
+        transactions,
+        payrollCycles: payrollCycles.map((c) => ({
+          cycle_code: c.cycleCode,
+          pay_month: c.payMonth,
+          pay_year: c.payYear,
+          total_gross_usd: toNum(c.totalGrossUsd),
+          total_net_usd: toNum(c.totalNetUsd),
+          status: c.status,
+        })),
+        deptBudgets: deptDetails.map((d) => ({
+          name: d.department.name,
+          code: d.department.code,
+          annual_budget_usd: toNum(d.annualBudgetUsd),
+          utilized_budget_usd: toNum(d.utilizedBudgetUsd),
+        })),
+      });
     } catch (err) {
       next(err);
     }

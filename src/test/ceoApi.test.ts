@@ -150,4 +150,50 @@ describe('Bright Grid Global CEO Dashboard RBAC & Executive Oversight', () => {
     expect(profRes.status).toBe(200);
     expect(profRes.body.profile.employee_code).toBe('BGG-EXEC-0001');
   });
+
+  it('provides CEO Leave Management, Task Management, and Accounts endpoints while enforcing CEO RBAC', async () => {
+    const mgrAgent = request.agent(app);
+    await mgrAgent.post('/api/auth/login').send({
+      email: 'robert.miller@brightgridglobal.com',
+      password: 'Manager@2026',
+      requestedRole: 'manager',
+    });
+    expect((await mgrAgent.get('/api/ceo/leaves')).status).toBe(403);
+    expect((await mgrAgent.get('/api/ceo/tasks')).status).toBe(403);
+    expect((await mgrAgent.get('/api/ceo/accounts')).status).toBe(403);
+
+    const ceoAgent = request.agent(app);
+    await ceoAgent.post('/api/auth/login').send({
+      email: 'ceo@brightgridglobal.com',
+      password: 'Executive@2026',
+      requestedRole: 'ceo',
+    });
+
+    const leavesRes = await ceoAgent.get('/api/ceo/leaves');
+    expect(leavesRes.status).toBe(200);
+    expect(leavesRes.body.stats).toBeTruthy();
+    const pendingLeave = leavesRes.body.requests.find((r: { status: string }) => r.status === 'Pending');
+    if (pendingLeave) {
+      const reviewRes = await ceoAgent.post(`/api/ceo/leaves/${pendingLeave.id}/review`).send({
+        decision: 'Approved',
+        comments: 'Approved by CEO oversight',
+      });
+      expect(reviewRes.status).toBe(200);
+      expect(reviewRes.body.application.status).toBe('Approved');
+    }
+
+    const tasksRes = await ceoAgent.get('/api/ceo/tasks');
+    expect(tasksRes.status).toBe(200);
+    expect(tasksRes.body.tasks.length).toBeGreaterThan(0);
+    expect(tasksRes.body.stats.total).toBeGreaterThan(0);
+    expect(tasksRes.body.tasks[0].employee_name).toBeTruthy();
+    expect(tasksRes.body.tasks[0].team_leader_name).toBeTruthy();
+
+    const accountsRes = await ceoAgent.get('/api/ceo/accounts?range=all');
+    expect(accountsRes.status).toBe(200);
+    expect(typeof accountsRes.body.summary.totalIncome).toBe('number');
+    expect(typeof accountsRes.body.summary.totalExpenses).toBe('number');
+    expect(typeof accountsRes.body.summary.currentBalance).toBe('number');
+    expect(Array.isArray(accountsRes.body.transactions)).toBe(true);
+  });
 });

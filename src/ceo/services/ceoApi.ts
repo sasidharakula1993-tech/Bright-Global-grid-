@@ -59,6 +59,62 @@ export const ceoApi = {
       revenueEntries: Array.isArray(res?.revenueEntries) ? res.revenueEntries : [],
     };
   },
+  getLeaves: async () => {
+    const res = await request<Record<string, any>>('/api/ceo/leaves');
+    return {
+      requests: Array.isArray(res?.requests) ? res.requests : [],
+      stats: res?.stats ?? { total: 0, pending: 0, approved: 0, rejected: 0 },
+      departments: Array.isArray(res?.departments) ? res.departments : [],
+    };
+  },
+  reviewLeave: (id: EntityId, decision: 'Approved' | 'Rejected', comments = '') =>
+    request<{ ok: boolean; application: any }>(`/api/ceo/leaves/${encodeURIComponent(String(id))}/review`, {
+      method: 'POST',
+      body: JSON.stringify({ decision, comments }),
+    }),
+  getTasks: async () => {
+    const res = await request<Record<string, any>>('/api/ceo/tasks');
+    return {
+      tasks: Array.isArray(res?.tasks) ? res.tasks : [],
+      stats: res?.stats ?? {
+        total: 0,
+        pending: 0,
+        inProgress: 0,
+        completed: 0,
+        overdue: 0,
+        cancelled: 0,
+        avgProgress: 0,
+      },
+      departments: Array.isArray(res?.departments) ? res.departments : [],
+    };
+  },
+  getAccounts: async (params?: { range?: string; startDate?: string; endDate?: string }) => {
+    const qs = new URLSearchParams();
+    if (params?.range) qs.set('range', params.range);
+    if (params?.startDate) qs.set('startDate', params.startDate);
+    if (params?.endDate) qs.set('endDate', params.endDate);
+    const suffix = qs.toString() ? `?${qs.toString()}` : '';
+    const res = await request<Record<string, any>>(`/api/ceo/accounts${suffix}`);
+    return {
+      summary: res?.summary ?? {
+        totalIncome: 0,
+        totalExpenses: 0,
+        currentBalance: 0,
+        availableBudget: 0,
+        annualBudgetTotal: 0,
+        utilizedBudgetTotal: 0,
+        pendingPaymentsCount: 0,
+        pendingPaymentsTotal: 0,
+        completedTransactionsCount: 0,
+        completedTransactionsTotal: 0,
+      },
+      revenueSummary: Array.isArray(res?.revenueSummary) ? res.revenueSummary : [],
+      expenseSummary: Array.isArray(res?.expenseSummary) ? res.expenseSummary : [],
+      transactions: Array.isArray(res?.transactions) ? res.transactions : [],
+      payrollCycles: Array.isArray(res?.payrollCycles) ? res.payrollCycles : [],
+      deptBudgets: Array.isArray(res?.deptBudgets) ? res.deptBudgets : [],
+    };
+  },
   getGoals: () => request<{ goals: any[] }>('/api/ceo/goals'),
   createGoal: (payload: {
     title: string;

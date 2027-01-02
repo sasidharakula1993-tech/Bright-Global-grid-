@@ -8,7 +8,6 @@ import {
   FolderKanban,
   Landmark,
   PieChart,
-  Target,
   TrendingUp,
   Users,
 } from 'lucide-react';
@@ -23,7 +22,7 @@ import {
 import type { CeoModuleId } from '../constants/navigation';
 
 interface Props {
-  subView: 'overview' | 'analytics' | 'departments' | 'workforce' | 'attendance' | 'projects' | 'financials' | 'goals';
+  subView: 'overview' | 'analytics' | 'departments' | 'workforce' | 'attendance' | 'projects' | 'financials';
   overviewData: Record<string, any> | null;
   range: string;
   onRangeChange: (nextRange: string) => void;
@@ -81,18 +80,6 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
     revenueEntries: any[];
   }>({ deptBudgets: [], payrollSummary: [], recentInvoices: [], revenueEntries: [] });
 
-  const [goals, setGoals] = useState<any[]>([]);
-  const [goalForm, setGoalForm] = useState({
-    title: '',
-    pillar: 'Enterprise Growth',
-    ownerName: 'Claire Bennett',
-    targetValue: '100',
-    currentValue: '15',
-    unit: '%',
-    targetQuarter: 'Q1 2027',
-  });
-  const [goalEditVal, setGoalEditVal] = useState<Record<number, string>>({});
-  const [goalEditStatus, setGoalEditStatus] = useState<Record<number, string>>({});
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'err'; text: string } | null>(null);
 
   const loadData = async () => {
@@ -106,7 +93,6 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
           setProjForm((f) => ({ ...f, departmentId: String(res.departments[0].id) }));
         }
       } else if (subView === 'financials') setFinOversight(await ceoApi.getFinancialOversight());
-      else if (subView === 'goals') setGoals((await ceoApi.getGoals()).goals);
     } catch (err) {
       setFeedback({ type: 'err', text: (err as Error).message });
     }
@@ -138,9 +124,8 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
       { label: 'Company Expenses', value: `$${Number(summaryCards.companyExpenses).toLocaleString()}`, icon: Landmark, target: 'financials' },
       { label: 'Available Budget', value: `$${Number(summaryCards.availableBudget).toLocaleString()}`, icon: PieChart, target: 'financials' },
       { label: 'Pending Executive Approvals', value: summaryCards.pendingExecutiveApprovals, icon: CheckSquare, target: 'approvals' },
-      { label: 'Strategic Goals On Track', value: summaryCards.strategicGoalsOnTrack, icon: Target, target: 'goals' },
       { label: 'Critical Issues Open', value: summaryCards.criticalIssuesOpen, icon: AlertTriangle, target: 'risks' },
-      { label: 'Task Completion Rate', value: `${summaryCards.taskCompletionRate}%`, icon: TrendingUp, target: 'analytics' },
+      { label: 'Task Completion Rate', value: `${summaryCards.taskCompletionRate}%`, icon: TrendingUp, target: 'tasks' },
     ];
 
     const taskBreak = charts?.taskBreakdown ?? { completed: 0, inProgress: 0, overdue: 0, total: 1 };
@@ -547,101 +532,6 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
         </>
       )}
 
-      {subView === 'goals' && (
-        <>
-          <section className="bgg-card">
-            <div className="bgg-card-header"><h3>Establish Company-Wide Strategic OKR</h3></div>
-            <form
-              className="bgg-form-grid"
-              onSubmit={async (e) => {
-                e.preventDefault();
-                await ceoApi.createGoal({
-                  ...goalForm,
-                  targetValue: Number(goalForm.targetValue),
-                  currentValue: Number(goalForm.currentValue),
-                });
-                setGoalForm({ ...goalForm, title: '' });
-                setFeedback({ type: 'ok', text: 'Company strategic OKR created.' });
-                await loadData();
-                onChanged();
-              }}
-            >
-              <div className="bgg-form-field"><label>Objective Title</label><input className="bgg-input" value={goalForm.title} onChange={(e) => setGoalForm({ ...goalForm, title: e.target.value })} required /></div>
-              <div className="bgg-form-field"><label>Strategic Pillar</label><input className="bgg-input" value={goalForm.pillar} onChange={(e) => setGoalForm({ ...goalForm, pillar: e.target.value })} /></div>
-              <div className="bgg-form-field"><label>Executive Owner</label><input className="bgg-input" value={goalForm.ownerName} onChange={(e) => setGoalForm({ ...goalForm, ownerName: e.target.value })} /></div>
-              <div className="bgg-form-field"><label>Target Quarter</label><input className="bgg-input" value={goalForm.targetQuarter} onChange={(e) => setGoalForm({ ...goalForm, targetQuarter: e.target.value })} /></div>
-              <div className="bgg-form-field"><label>Target Value</label><input className="bgg-input" type="number" value={goalForm.targetValue} onChange={(e) => setGoalForm({ ...goalForm, targetValue: e.target.value })} /></div>
-              <div className="bgg-form-field"><label>Initial Value</label><input className="bgg-input" type="number" value={goalForm.currentValue} onChange={(e) => setGoalForm({ ...goalForm, currentValue: e.target.value })} /></div>
-              <div className="bgg-form-actions"><button type="submit" className="bgg-btn-primary">Publish Strategic Goal</button></div>
-            </form>
-          </section>
-
-          <section className="bgg-card">
-            <div className="bgg-card-header"><h3>Company Strategic Goals &amp; Interactive OKR Tracker</h3></div>
-            <div className="bgg-progress-list">
-              {goals.map((g) => {
-                const cur = Number(goalEditVal[g.id] ?? g.current_value);
-                const pct = g.target_value > 0 ? Math.min(100, Math.round((cur / Number(g.target_value)) * 100)) : 0;
-                return (
-                  <div key={g.id} className="bgg-note-bubble">
-                    <div className="bgg-progress-head">
-                      <strong>{g.goal_code}: {g.title}</strong>
-                      <span>{g.pillar} &bull; Owner: {g.owner_name} &bull; {pct}% ({g.target_quarter})</span>
-                    </div>
-                    <div className="bgg-progress-track">
-                      <div className="bgg-progress-fill" style={{ width: `${pct}%` }} />
-                    </div>
-                    <div className="bgg-inline-actions">
-                      <input
-                        className="bgg-input"
-                        style={{ maxWidth: 120 }}
-                        type="number"
-                        value={goalEditVal[g.id] ?? String(g.current_value)}
-                        onChange={(e) => setGoalEditVal({ ...goalEditVal, [g.id]: e.target.value })}
-                      />
-                      <select
-                        className="bgg-input bgg-compact-select"
-                        value={goalEditStatus[g.id] ?? g.status}
-                        onChange={(e) => setGoalEditStatus({ ...goalEditStatus, [g.id]: e.target.value })}
-                      >
-                        <option>On Track</option><option>Needs Attention</option><option>At Risk</option><option>Completed</option>
-                      </select>
-                      <button
-                        type="button"
-                        className="bgg-btn-primary"
-                        onClick={async () => {
-                          await ceoApi.updateGoal(g.id, {
-                            currentValue: Number(goalEditVal[g.id] ?? g.current_value),
-                            status: goalEditStatus[g.id] ?? g.status,
-                          });
-                          setFeedback({ type: 'ok', text: `Updated progress for ${g.goal_code}.` });
-                          await loadData();
-                          onChanged();
-                        }}
-                      >
-                        Update Progress
-                      </button>
-                      <button
-                        type="button"
-                        className="bgg-btn-outline"
-                        onClick={async () => {
-                          if (!window.confirm(`Remove strategic goal "${g.title}"?`)) return;
-                          await ceoApi.deleteGoal(g.id);
-                          setFeedback({ type: 'ok', text: `Archived ${g.goal_code}.` });
-                          await loadData();
-                          onChanged();
-                        }}
-                      >
-                        Remove
-                      </button>
-                    </div>
-                  </div>
-                );
-              })}
-            </div>
-          </section>
-        </>
-      )}
     </div>
   );
 };

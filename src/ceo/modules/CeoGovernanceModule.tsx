@@ -6,7 +6,10 @@ import type { CeoModuleId } from '../constants/navigation';
 import { AccountSecurityPanel } from '../../components/AccountSecurityPanel';
 
 interface Props {
-  subView: Exclude<CeoModuleId, 'overview' | 'analytics' | 'departments' | 'workforce' | 'projects' | 'financials' | 'goals'>;
+  subView: Exclude<
+    CeoModuleId,
+    'overview' | 'leaves' | 'tasks' | 'accounts' | 'analytics' | 'departments' | 'workforce' | 'attendance' | 'projects' | 'financials'
+  >;
   darkMode: boolean;
   onToggleDark: () => void;
   onChanged: () => void;
@@ -310,7 +313,6 @@ export const CeoGovernanceModule: React.FC<Props> = ({ subView, darkMode, onTogg
               'Department Comparison Report',
               'Financial Oversight Report',
               'Project Portfolio Report',
-              'Strategic OKR Report',
               'Workforce & Attendance Summary',
             ].map((kind) => (
               <div key={kind} className="bgg-subcard">

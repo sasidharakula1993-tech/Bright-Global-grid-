@@ -11,7 +11,8 @@ describe('CeoDashboard UI & Executive Navigation', () => {
   it('renders CEO enterprise KPIs, charts, date filters, search, and navigates to Approvals, Goals, and Meetings', async () => {
     const user = userEvent.setup();
 
-    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input) => {
+    const leaveReviewCalls: string[] = [];
+    vi.spyOn(globalThis, 'fetch').mockImplementation(async (input, init) => {
       const url = typeof input === 'string' ? input : input.toString();
       if (url.includes('/api/ceo/overview')) {
         return new Response(
@@ -34,7 +35,6 @@ describe('CeoDashboard UI & Executive Navigation', () => {
               annualBudgetTotal: 740000,
               utilizedBudgetTotal: 320000,
               pendingExecutiveApprovals: 3,
-              strategicGoalsOnTrack: 2,
               criticalIssuesOpen: 1,
               taskCompletionRate: 65,
             },
@@ -50,6 +50,95 @@ describe('CeoDashboard UI & Executive Navigation', () => {
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
       }
+      if (url.includes('/api/ceo/leaves/lv-1/review') && init?.method === 'POST') {
+        leaveReviewCalls.push(String(init.body ?? ''));
+        return new Response(JSON.stringify({ ok: true, application: { id: 'lv-1', status: 'Approved' } }), {
+          status: 200,
+          headers: { 'Content-Type': 'application/json' },
+        });
+      }
+      if (url.includes('/api/ceo/leaves')) {
+        return new Response(
+          JSON.stringify({
+            requests: [
+              {
+                id: 'lv-1',
+                employee_code: 'BGG-EMP-1042',
+                employee_name: 'Alex Morgan',
+                department_name: 'Engineering',
+                category: 'Annual Leave',
+                start_date: '2027-01-10',
+                end_date: '2027-01-12',
+                total_days: 3,
+                reason: 'Family conference travel',
+                status: 'Pending',
+              },
+            ],
+            stats: { total: 1, pending: 1, approved: 0, rejected: 0 },
+            departments: [{ id: '1', name: 'Engineering', code: 'ENG' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/ceo/tasks')) {
+        return new Response(
+          JSON.stringify({
+            tasks: [
+              {
+                id: 'tsk-1',
+                task_code: 'TSK-401',
+                title: 'Deploy Zero-Trust Proxy Guard',
+                description: 'Roll out RBAC validation hooks across gateways',
+                employee_name: 'Alex Morgan',
+                employee_code: 'BGG-EMP-1042',
+                team_leader_name: 'Sarah Jenkins',
+                department_name: 'Engineering',
+                priority: 'High',
+                due_date: '2027-01-18',
+                status: 'In Progress',
+                progress_percent: 70,
+              },
+            ],
+            stats: { total: 1, pending: 0, inProgress: 1, completed: 0, overdue: 0, cancelled: 0, avgProgress: 70 },
+            departments: [{ id: '1', name: 'Engineering', code: 'ENG' }],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
+      if (url.includes('/api/ceo/accounts')) {
+        return new Response(
+          JSON.stringify({
+            summary: {
+              totalIncome: 520000,
+              totalExpenses: 145000,
+              currentBalance: 375000,
+              availableBudget: 420000,
+              annualBudgetTotal: 740000,
+              utilizedBudgetTotal: 320000,
+              pendingPaymentsCount: 2,
+              pendingPaymentsTotal: 18500,
+              completedTransactionsCount: 14,
+              completedTransactionsTotal: 501500,
+            },
+            revenueSummary: [{ category: 'Enterprise Licensing', total: 520000 }],
+            expenseSummary: [{ category: 'Cloud Infrastructure', total: 145000 }],
+            transactions: [
+              {
+                id: 'tx-1',
+                ref: 'PMT-2027-102',
+                kind: 'Vendor Payment',
+                party: 'Northstar Cloud Inc',
+                category: 'Payment',
+                amount_usd: 25000,
+                direction: 'outflow',
+                status: 'Completed',
+                date: '2027-01-05',
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        );
+      }
       if (url.includes('/api/ceo/approvals')) {
         return new Response(
           JSON.stringify({
@@ -58,14 +147,6 @@ describe('CeoDashboard UI & Executive Navigation', () => {
             deptBudgetRequests: [],
             escalations: [],
             decisions: [],
-          }),
-          { status: 200, headers: { 'Content-Type': 'application/json' } },
-        );
-      }
-      if (url.includes('/api/ceo/goals')) {
-        return new Response(
-          JSON.stringify({
-            goals: [{ id: 1, goal_code: 'OBJ-2026-01', title: 'Enterprise Zero-Trust Platform Compliance', pillar: 'Security', owner_name: 'Robert Miller', target_value: 100, current_value: 82, unit: '%', target_quarter: 'Q4 2026', status: 'On Track' }],
           }),
           { status: 200, headers: { 'Content-Type': 'application/json' } },
         );
@@ -104,14 +185,42 @@ describe('CeoDashboard UI & Executive Navigation', () => {
     expect(screen.getByText(/Financial & Budget Snapshot/i)).toBeInTheDocument();
     expect(screen.getByText(/Enterprise Task Execution/i)).toBeInTheDocument();
 
-    await user.click(screen.getByRole('button', { name: 'Leave' }));
+    // OKR Dashboard must be removed from the CEO interface
+    expect(screen.queryByRole('button', { name: 'OKRs' })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /Strategic Goals/i })).not.toBeInTheDocument();
+    expect(screen.queryByText('Strategic Goals On Track')).not.toBeInTheDocument();
+
+    // 1. Leave Management (sidebar rail button)
+    await user.click(screen.getAllByRole('button', { name: 'Leave Management' })[0]);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Leave Management' })).toBeInTheDocument();
+    });
+    expect(screen.getByText('Family conference travel')).toBeInTheDocument();
+    await user.click(screen.getByRole('button', { name: 'Approve' }));
+    await waitFor(() => expect(leaveReviewCalls.length).toBe(1));
+
+    // 2. Task Management (sidebar rail button)
+    await user.click(screen.getAllByRole('button', { name: 'Task Management' })[0]);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Task Management' })).toBeInTheDocument();
+    });
+    expect(screen.getByText('Deploy Zero-Trust Proxy Guard')).toBeInTheDocument();
+    expect(screen.getByText('Sarah Jenkins')).toBeInTheDocument();
+    expect(screen.getByText(/Task Progress Overview/i)).toBeInTheDocument();
+
+    // 3. Accounts Dashboard (sidebar rail button)
+    await user.click(screen.getAllByRole('button', { name: 'Accounts Dashboard' })[0]);
+    await waitFor(() => {
+      expect(screen.getByRole('heading', { name: 'Accounts Dashboard' })).toBeInTheDocument();
+    });
+    expect(screen.getByText('Total Income')).toBeInTheDocument();
+    expect(screen.getByText('Current Balance')).toBeInTheDocument();
+    expect(screen.getByText('PMT-2027-102')).toBeInTheDocument();
+
+    // Existing preserved CEO sections
+    await user.click(screen.getByRole('button', { name: 'Approvals' }));
     await waitFor(() => {
       expect(screen.getByText('Zero-Latency Telemetry Mesh v2')).toBeInTheDocument();
-    });
-
-    await user.click(screen.getByRole('button', { name: 'OKRs' }));
-    await waitFor(() => {
-      expect(screen.getByText(/Enterprise Zero-Trust Platform Compliance/i)).toBeInTheDocument();
     });
 
     await user.click(screen.getByRole('button', { name: 'Crew' }));
