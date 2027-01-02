@@ -107,7 +107,7 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
   const deptAnalytics = overviewData?.deptAnalytics ?? [];
 
   if ((subView === 'overview' || subView === 'analytics') && overviewData) {
-    const { profile, charts, recentAudit, recentDecisions } = overviewData;
+    const { profile, charts, recentDecisions } = overviewData;
     const cards: Array<{
       label: string;
       value: string | number;
@@ -237,34 +237,6 @@ export const CeoOverviewStrategyModule: React.FC<Props> = ({
                 })}
               </tbody>
             </table>
-          </div>
-        </section>
-
-        <section className="bgg-two-col">
-          <div className="bgg-ceo-card">
-            <div className="bgg-card-header"><h3>Recent Executive Decisions</h3></div>
-            <div className="bgg-list-stack">
-              {(recentDecisions ?? []).map((d: any, idx: number) => (
-                <div key={idx} className="bgg-list-item">
-                  <div><strong>{d.entity_type} #{d.entity_id}</strong><p>Issued by {d.decided_by_name}</p></div>
-                  <span className="bgg-badge is-blue">{d.decision}</span>
-                </div>
-              ))}
-              {(!recentDecisions || recentDecisions.length === 0) && <p className="bgg-muted">No recent executive decisions recorded.</p>}
-            </div>
-          </div>
-
-          <div className="bgg-ceo-card">
-            <div className="bgg-card-header"><h3>Enterprise Governance Audit Feed</h3></div>
-            <div className="bgg-list-stack">
-              {(recentAudit ?? []).map((a: any, idx: number) => (
-                <div key={idx} className="bgg-list-item">
-                  <div><strong>{a.action}</strong><p>{a.entity_type} #{a.entity_id}</p></div>
-                  <span className="bgg-mono-small">{String(a.created_at).slice(0, 10)}</span>
-                </div>
-              ))}
-              {(!recentAudit || recentAudit.length === 0) && <p className="bgg-muted">No recent audit logs.</p>}
-            </div>
           </div>
         </section>
       </div>
